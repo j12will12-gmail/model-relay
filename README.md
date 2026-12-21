@@ -240,10 +240,11 @@ LM Studio can't load tools on demand the way Anthropic's service does, so every 
 
 ### Choosing a local model that works
 
-Claude Code asks a lot of a model, and many local models aren't up to it. Three things matter:
+Claude Code asks a lot of a model, and many local models aren't up to it. Four things matter:
 
 - **Tool use.** Claude Code works through tools (reading files, running commands). Models trained for tool use are listed first; the rest are marked "not trained for tool use" and will usually fail to do anything.
 - **Context length.** Claude Code's own instructions take up a lot of room. Load the model with at least 40,000 tokens of context, and more if your computer can hold it; set the context length when you load the model in LM Studio. A loaded model with less is marked "too little context for Claude Code". When you switch, Model-Relay tells Claude Code the context length the model is loaded with, so Claude Code sums up a long conversation before it overflows. LM Studio reports part of each prompt twice, which on its own would make Claude Code do that at half the context; Model-Relay corrects for it while the session runs. If you reload the model with a different context length, or load a different model, run `/switchlmstudio` (or pick the model again) so Claude Code learns the new size. For a model that isn't loaded, Model-Relay can only pass on the most the model supports, so load it first.
+- **Thinking.** Claude Code asks for a lot of thinking, and a local model thinks as slowly as it writes. In LM Studio sessions Model-Relay asks for low effort instead, which can make answers less careful. To choose another level for models that support it, add `CLAUDE_CODE_EFFORT_LEVEL` (`medium`, `high` or `xhigh`) to `env` in your `settings.json`; it then applies to every session, and `/effort` has no effect while it is set or in LM Studio sessions.
 - **Speed.** Claude Code sends several thousand tokens of instructions before your first word, and a local model has to read them all. On a modest machine the first answer of a session can take several minutes, with nothing on screen meanwhile; later answers come faster, because LM Studio remembers what it has read. Model-Relay sets Claude Code to wait up to 30 minutes for it instead of the usual 5. A model that isn't loaded is also loaded by LM Studio on the first request.
 
 Embedding models are left out of the list, because they can't hold a conversation.
@@ -339,7 +340,8 @@ Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `
   command list its other models, to add by name. Claude Code is told
   the model's context length, so long conversations are summed up in time,
   and waits up to 30 minutes for a slow model's answer instead of 5. Local
-  sessions are offered Claude Code's core tools only, so requests fit.
+  sessions are offered Claude Code's core tools only, so requests fit, and
+  think less, so answers come sooner.
 - **1.1.0** (November 10, 2026): added OpenAI models. GPT-6.1 Terra is in the
   dropdown with its own `/switchgpt` command, a **[ Show OpenAI models ]**
   button lists the rest, and the README explains how to reach OpenAI's models

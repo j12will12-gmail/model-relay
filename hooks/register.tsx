@@ -408,6 +408,16 @@ const commandFailed = (_$: unknown, _e: unknown, next: { error: { kind: 'throw' 
       : `model-relay couldn't finish that command: ${next.error.message ?? 'unknown error'}`,
 })
 
+// In a session on LM Studio, asks for low effort, where Claude Code would ask for high: a local model
+// thinks as slowly as it writes. A level the user set in the same variable stands. A variable, not a
+// change to each request, so that summaries ask for the same: LM Studio puts the level at the start
+// of the prompt, and another one could have it read the whole conversation again.
+async function thinkLess($: EngineInterface) {
+  if ((await $.env.get('ANTHROPIC_BASE_URL')) === LMSTUDIO_BASE_URL && !(await $.env.get('CLAUDE_CODE_EFFORT_LEVEL'))) {
+    await $.env.set('CLAUDE_CODE_EFFORT_LEVEL', 'low')
+  }
+}
+
 // In a session on LM Studio, has Claude Code sum up the conversation when the model's context calls
 // for it. Left alone it counts most of each prompt twice and does so at half the context, and a
 // local model needs many minutes for that. settings.json holds the model's real size, so a session
@@ -429,6 +439,7 @@ export const register: Register = (on, options) => {
   const apiKey = typeof option === 'string' ? option.trim() : ''
 
   on('session.start', async ($, e, next) => {
+    await thinkLess($).catch(() => undefined)
     // Before the first request, which fixes the window; double unless LM Studio last counted right.
     await $.store.get('countsTwice').then(last => setWindow($, last !== false)).catch(() => undefined)
     for (const [name, { description }] of Object.entries(COMMANDS)) {

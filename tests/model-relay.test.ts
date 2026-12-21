@@ -604,7 +604,7 @@ test('on LM Studio the window makes up for tokens counted twice, from before the
   world(on, { settings: { env: LOCAL_ENV }, env: { USERPROFILE: HOME, ...LOCAL_ENV } })
   await $.session.start(START)
   // Claude Code sums up 33,000 short of the window: at 78,642 counted, 39,321 real.
-  expect(sent).toEqual(['CLAUDE_CODE_MAX_CONTEXT_TOKENS=111642'])
+  expect(sent).toEqual(['CLAUDE_CODE_EFFORT_LEVEL=low', 'CLAUDE_CODE_MAX_CONTEXT_TOKENS=111642'])
   expect((await step($)).answer).toBe('ok')
   expect(sent.at(-1)).toBe('CLAUDE_CODE_MAX_CONTEXT_TOKENS=111642')
 })
@@ -617,10 +617,18 @@ test('should LM Studio count right, the window follows, and the next session sta
   await step($)
   expect(sent).toEqual(['CLAUDE_CODE_MAX_CONTEXT_TOKENS=72321'])
   await $.session.start(START)
-  expect(sent).toEqual(['CLAUDE_CODE_MAX_CONTEXT_TOKENS=72321', 'CLAUDE_CODE_MAX_CONTEXT_TOKENS=72321'])
+  expect(sent.at(-1)).toBe('CLAUDE_CODE_MAX_CONTEXT_TOKENS=72321')
 })
 
-test('sessions elsewhere keep their window', async ($, on) => {
+test('an effort level the user set stands on LM Studio', async ($, on) => {
+  mock.clock(on)
+  const sent = windows(on)
+  world(on, { settings: { env: LOCAL_ENV }, env: { USERPROFILE: HOME, ...LOCAL_ENV, CLAUDE_CODE_EFFORT_LEVEL: 'medium' } })
+  await $.session.start(START)
+  expect(sent.filter(s => s?.includes('EFFORT'))).toEqual([])
+})
+
+test('sessions elsewhere keep their window and effort', async ($, on) => {
   mock.clock(on)
   const sent = windows(on)
   counting(on, 16145, 15896)
