@@ -10,7 +10,7 @@
     {
       "name": "model-relay",
       "source": ".",
-      "description": "Switch Claude Code between Anthropic's models and OpenRouter models from a dropdown above the prompt, and search OpenRouter's catalog by name, id or type."
+      "description": "Switch Claude Code between Anthropic's models, OpenRouter models and local models in LM Studio from a dropdown above the prompt, and search OpenRouter's catalog by name, id or type."
     }
   ]
 }

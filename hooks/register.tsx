@@ -1,10 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AddedModel, SearchResult, SwitchChoice, SwitchState } from '../types'
+import type { AddedModel, Provider, SearchHit, SearchResult, SwitchChoice, SwitchState } from '../types'
 import { asText, canUseTools, catalogUrl, fromProvider, parseCatalog, plan, select, summary, wordsOf } from './catalog'
+import type { LocalModel } from './lmstudio'
+import { advice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
 import type { Settings } from './switching'
-import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, parseSettings, stateFrom, withAnthropic, withModel } from './switching'
+import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, parseSettings, stateFrom, withAnthropic, withLmStudio, withModel } from './switching'
 
 const setting = atom({ plugin: 'model-relay', key: 'setting' } as const, null)
 const note = atom({ plugin: 'model-relay', key: 'note' } as const, '')
@@ -28,6 +30,7 @@ const MODEL_COMMANDS = [
   { name: 'findmodel', argumentHint: '<type or name, e.g. coding>', description: 'Search OpenRouter by type (coding, roleplay, reasoning, ...) or name for models that work with Claude Code' },
   { name: 'removemodel', argumentHint: '<model id>', description: 'Take a model you added off the model list' },
   { name: 'switchmodel', argumentHint: '<model id>', description: 'Switch new sessions to any OpenRouter model by its id' },
+  { name: 'lmstudio', argumentHint: '<model id>', description: 'List the models in LM Studio on this computer, or with an id switch new sessions to that one' },
 ]
 
 const MANAGE = '__manage'
@@ -37,6 +40,8 @@ const NO_KEY =
 const SEARCH_TIMEOUT_MS = 25000
 // What the panel says it is looking for while the OpenAI button's list loads.
 const OPENAI_LIST = 'OpenAI models'
+const LMSTUDIO_LIST = 'LM Studio models'
+const LMSTUDIO_DOWN = `LM Studio isn't answering at ${LMSTUDIO_BASE_URL}. Open LM Studio and start its server (the Developer tab, or "lms server start" in a terminal), then try again.`
 
 // Each search's number. Stop, Done or a newer search moves it on, and a search whose number is no
 // longer current has its result thrown away when it arrives.
@@ -108,6 +113,23 @@ async function openAiModels($: EngineInterface): Promise<SearchResult> {
   return fromProvider(await fetchCatalog($), 'openai', 'OpenAI', 10)
 }
 
+// The models LM Studio has on this computer. Its server being off is the usual failure, so that
+// failure says how to start it.
+async function fetchLocal($: EngineInterface): Promise<LocalModel[]> {
+  const res = await $.http.fetch(LMSTUDIO_MODELS_URL, { timeoutMs: 5000 }).catch(() => null)
+  if (res === null) {
+    throw new Error(LMSTUDIO_DOWN)
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new Error("LM Studio's server asks for an API token, which Model-Relay can't supply yet. Turn off Require Authentication in LM Studio's server settings, then try again.")
+  }
+  if (!res.ok) {
+    throw new Error(`LM Studio answered with status ${res.status}. Claude Code needs a recent LM Studio: update it, then try again.`)
+  }
+
+  return parseLocal(res.text)
+}
+
 function labelOf(state: SwitchState) {
   const choice = state.choices.find(c => c.key === state.current)
 
@@ -122,13 +144,29 @@ async function refresh($: EngineInterface) {
   return state
 }
 
-// Switches new sessions to Anthropic or to an OpenRouter model, and says what happened.
-async function switchTo($: EngineInterface, apiKey: string, model: string | null) {
+// Switches new sessions to Anthropic, to an OpenRouter model or (with `provider`) to one of LM
+// Studio's, and says what happened. LM Studio is asked about its model first (`local` when the
+// caller already has its answer): it must be running to be of use, and it knows the model's
+// context.
+async function switchTo($: EngineInterface, apiKey: string, model: string | null, provider?: Provider, local?: LocalModel[]) {
+  let theirs: LocalModel | undefined
+  if (model !== null && provider) {
+    const asked = local ?? (await fetchLocal($).catch((err: unknown) => messageOf(err)))
+    theirs = typeof asked === 'string' ? undefined : asked.find(m => m.key === model)
+    if (theirs === undefined) {
+      const text =
+        typeof asked === 'string' ? asked : `LM Studio no longer has a model with the id "${model}". Remove it from the list, or download it again in LM Studio.`
+      await update($, note, () => text)
+
+      return text
+    }
+  }
   const settings = await readSettings($)
-  const next = model === null ? withAnthropic(settings) : withModel(settings, model, apiKey)
+  const next =
+    model === null ? withAnthropic(settings) : theirs ? withLmStudio(settings, model, windowOf(theirs)) : withModel(settings, model, apiKey)
   if (typeof next !== 'string') {
     await writeSettings($, next)
-    if (model !== null) {
+    if (model !== null && !provider) {
       await $.store.set('lastModel', model) // so /switchopenrouter brings this model back
     }
   }
@@ -139,7 +177,7 @@ async function switchTo($: EngineInterface, apiKey: string, model: string | null
       ? NO_KEY
       : outcome === 'already'
         ? `Already set to ${labelOf(state)}.`
-        : `Switched to ${labelOf(state)}. ${NEW_SESSION}`
+        : [`Switched to ${labelOf(state)}. ${NEW_SESSION}`, ...(theirs ? ["Keep LM Studio's server running.", advice(theirs)] : [])].filter(Boolean).join(' ')
   await update($, note, () => text)
   if (outcome === 'switched') {
     $.ui.toast(text)
@@ -189,7 +227,7 @@ async function stopSearch($: EngineInterface) {
 async function addModel($: EngineInterface, id: string) {
   const wanted = id.trim()
   const added = await addedModels($)
-  const listed = (model: string) => isBuiltIn(model) || added.some(a => a.model.toLowerCase() === model.toLowerCase())
+  const listed = (model: string) => isBuiltIn(model) || added.some(a => !a.provider && a.model.toLowerCase() === model.toLowerCase())
   let text: string
   let ok = false
   if (listed(wanted)) {
@@ -219,12 +257,39 @@ async function addModel($: EngineInterface, id: string) {
   return text
 }
 
-async function removeModel($: EngineInterface, id: string) {
+// Keeps one of LM Studio's models in the dropdown; false when it is there already. Nothing is
+// looked up: the model came from LM Studio's own list.
+async function keepLocal($: EngineInterface, hit: SearchHit) {
+  const added = await addedModels($)
+  if (added.some(a => a.provider === 'lmstudio' && a.model === hit.id)) {
+    return false
+  }
+  await saveAdded($, [...added, { model: hit.id, label: hit.label, detail: hit.detail, provider: 'lmstudio' }])
+
+  return true
+}
+
+// The panel's Add button beside one of LM Studio's models.
+async function addLocal($: EngineInterface, hit: SearchHit) {
+  const isNew = await keepLocal($, hit)
+  const text = isNew ? `Added ${hit.label} (${hit.id}). Pick it from the dropdown to switch to it.` : `${hit.label} is already in the list.`
+  await refresh($)
+  if (isNew) {
+    await closeManage($)
+    $.ui.toast(text)
+  }
+  await update($, note, () => text)
+
+  return text
+}
+
+// With `from`, only a model added from there is removed (the same id can be in both lists).
+async function removeModel($: EngineInterface, id: string, from?: Provider | 'openrouter') {
   const wanted = id.trim()
   const added = await addedModels($)
-  const entry = added.find(a => a.model.toLowerCase() === wanted.toLowerCase())
+  const entry = added.find(a => a.model.toLowerCase() === wanted.toLowerCase() && (from === undefined || (a.provider ?? 'openrouter') === from))
   let text: string
-  if (isBuiltIn(wanted)) {
+  if (entry === undefined && isBuiltIn(wanted)) {
     text = `${wanted} is built in and can't be removed.`
   } else if (entry === undefined) {
     text = `${wanted} isn't one of the models you added.`
@@ -258,8 +323,14 @@ function searchWithLimit($: EngineInterface, look: () => Promise<SearchResult>) 
 }
 
 // The search box: a name, a model id, a type such as coding, or a mix. The OpenAI button gives
-// its own `look`; `text` is then only what the panel says it is looking for.
-async function find($: EngineInterface, text: string, look = () => search($, text)) {
+// its own `look`; `text` is then only what the panel says it is looking for. `failed` words a
+// failure.
+async function find(
+  $: EngineInterface,
+  text: string,
+  look = () => search($, text),
+  failed = (why: string) => `Search failed: ${why}. Try again in a moment.`,
+) {
   const query = text.trim()
   if (query === '') {
     return
@@ -277,16 +348,16 @@ async function find($: EngineInterface, text: string, look = () => search($, tex
     return
   }
   if ('error' in outcome) {
-    await update($, note, () => `Search failed: ${outcome.error}. Try again in a moment.`)
+    await update($, note, () => failed(outcome.error))
     return
   }
-  const { title, hits } = outcome.result
+  const { title, hits, provider } = outcome.result
   // A whole model id pasted in: add it straight away.
-  if (hits.some(hit => hit.id === query)) {
+  if (!provider && hits.some(hit => hit.id === query)) {
     await addModel($, query)
     return
   }
-  await update($, manage, () => ({ query, title, hits }))
+  await update($, manage, () => ({ query, title, hits, provider }))
 }
 
 // Runs what a button, the dropdown, the search box or the timer started; anything that goes
@@ -383,6 +454,24 @@ export const register: Register = (on, options) => {
     }),
   ).catch(commandFailed)
 
+  on('command.run', { command: 'lmstudio' }, ($, e) =>
+    answer(async () => {
+      const arg = e.args.trim()
+      const models = await fetchLocal($)
+      const local = localModels(models)
+      if (arg === '') {
+        return localAsText(local)
+      }
+      const hit = local.hits.find(h => h.id.toLowerCase() === arg.toLowerCase())
+      if (hit === undefined) {
+        return `LM Studio has no model with the id "${arg}". List its models with /lmstudio.`
+      }
+      await keepLocal($, hit) // so the dropdown shows it by name
+
+      return switchTo($, apiKey, hit.id, 'lmstudio', models)
+    }),
+  ).catch(commandFailed)
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const state = await read($, setting)
     const message = await read($, note)
@@ -399,7 +488,7 @@ export const register: Register = (on, options) => {
       if (value === MANAGE) {
         act($, () => openManage($))
       } else if (choice && value !== state.current) {
-        act($, () => switchTo($, apiKey, modelOf(choice)))
+        act($, () => switchTo($, apiKey, modelOf(choice), choice.provider))
       }
     }
 
@@ -433,7 +522,7 @@ export const register: Register = (on, options) => {
 
       return (
         <Box flexDirection="column">
-          <Text bold>Add an OpenRouter model (only models that can use tools are listed)</Text>
+          <Text bold>Add a model from OpenRouter (only models that can use tools are listed) or from LM Studio</Text>
           <Input
             key="search"
             label="Search"
@@ -442,27 +531,30 @@ export const register: Register = (on, options) => {
             autoFocus
             onSubmit={value => act($, () => find($, value))}
           />
-          <Button key="openai" label="Show OpenAI models" onPress={() => act($, () => find($, OPENAI_LIST, () => openAiModels($)))} />
+          <Box flexDirection="row" columnGap={1}>
+            <Button key="openai" label="Show OpenAI models" onPress={() => act($, () => find($, OPENAI_LIST, () => openAiModels($)))} />
+            <Button key="lmstudio" label="Show LM Studio models" onPress={() => act($, () => find($, LMSTUDIO_LIST, async () => localModels(await fetchLocal($)), why => why))} />
+          </Box>
           {searchingFor !== null && (
             <Box flexDirection="row" columnGap={1}>
-              <Text dimColor>Searching OpenRouter for "{searchingFor}"...</Text>
+              <Text dimColor>{searchingFor === LMSTUDIO_LIST ? 'Asking LM Studio for its models...' : `Searching OpenRouter for "${searchingFor}"...`}</Text>
               <Button key="stop" label="Stop" onPress={() => act($, () => stopSearch($))} />
             </Box>
           )}
           {searchingFor === null && panel.query !== '' && panel.hits.length === 0 && (
-            <Text dimColor>No OpenRouter model that can use tools matches "{panel.query}".</Text>
+            <Text dimColor>{panel.provider ? NO_LOCAL_MODELS : `No OpenRouter model that can use tools matches "${panel.query}".`}</Text>
           )}
           {panel.hits.length > 0 && <Text dimColor>{panel.title}:</Text>}
           {panel.hits.map((hit, i) => (
             <Box flexDirection="row">
-              <Button key={`add-${i}`} label="Add" onPress={() => act($, () => addModel($, hit.id))} />
+              <Button key={`add-${i}`} label="Add" onPress={() => act($, () => (panel.provider ? addLocal($, hit) : addModel($, hit.id)))} />
               <Text wrap="truncate-end"> {hit.rank ? `#${hit.rank} ` : ''}{hit.label}  {hit.id}  {hit.price}</Text>
             </Box>
           ))}
           {added.length > 0 && <Text dimColor>Models you added:</Text>}
           {added.map((c, i) => (
             <Box flexDirection="row">
-              <Button key={`remove-${i}`} label="Remove" onPress={() => act($, () => removeModel($, c.model ?? c.key))} />
+              <Button key={`remove-${i}`} label="Remove" onPress={() => act($, () => removeModel($, c.model ?? c.key, c.provider ?? 'openrouter'))} />
               <Text wrap="truncate-end"> {c.label}  {c.model}</Text>
             </Box>
           ))}
@@ -476,7 +568,7 @@ export const register: Register = (on, options) => {
     if (state.current === 'other') {
       items.push({ value: 'other', label: `Other: ${state.model ?? 'unknown'}` })
     }
-    items.push({ value: MANAGE, label: '+ Add or remove OpenRouter models...' })
+    items.push({ value: MANAGE, label: '+ Add or remove models...' })
 
     return (
       <Box flexDirection="column">

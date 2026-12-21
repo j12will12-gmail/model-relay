@@ -1,0 +1,94 @@
+// LM Studio's local models: plain functions over its model list. The request itself is made in
+// register.tsx.
+import type { SearchHit, SearchResult } from '../types'
+
+// LM Studio's local server, on its default port. It answers in Anthropic's own format, so Claude
+// Code talks to it directly and sessions stay on this computer.
+export const LMSTUDIO_BASE_URL = 'http://localhost:1234'
+export const LMSTUDIO_MODELS_URL = `${LMSTUDIO_BASE_URL}/api/v1/models`
+// LM Studio's advice for Claude Code: its instructions and tools need more context than this.
+const MIN_CONTEXT = 25000
+
+export const NO_LOCAL_MODELS = 'LM Studio has no chat models downloaded. Download one in LM Studio, then try again.'
+
+export type LocalModel = {
+  key: string
+  type?: string
+  display_name?: string
+  max_context_length?: number
+  loaded_instances?: { config?: { context_length?: number } }[]
+  capabilities?: { trained_for_tool_use?: boolean }
+}
+
+export const parseLocal = (text: string) => (JSON.parse(text) as { models: LocalModel[] }).models
+
+const withCommas = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+
+// What the list says about a model where an OpenRouter model has its price: whether it is loaded,
+// its context, and a warning when Claude Code is unlikely to work with it.
+export function condition(m: LocalModel) {
+  const loaded = m.loaded_instances?.[0]?.config?.context_length
+  const parts: string[] = []
+  if (loaded !== undefined) {
+    parts.push(`loaded, ${withCommas(loaded)} context`)
+    if (loaded < MIN_CONTEXT) {
+      parts.push('too little context for Claude Code')
+    }
+  } else {
+    parts.push(m.max_context_length ? `not loaded, up to ${withCommas(m.max_context_length)} context` : 'not loaded')
+  }
+  if (m.capabilities?.trained_for_tool_use !== true) {
+    parts.push('not trained for tool use')
+  }
+
+  return parts.join(', ')
+}
+
+// The context Claude Code should assume for a model: what it is loaded with, or the most it can
+// be loaded with while LM Studio hasn't loaded it.
+export const windowOf = (m: LocalModel) => m.loaded_instances?.[0]?.config?.context_length ?? m.max_context_length
+
+// What to tell the user as they switch to a model Claude Code may struggle with; '' when it looks fine.
+export function advice(m: LocalModel) {
+  const loaded = m.loaded_instances?.[0]?.config?.context_length
+  const parts: string[] = []
+  if (loaded === undefined) {
+    parts.push(`It isn't loaded: LM Studio loads it on the first request, which takes a while. Load it there with more than ${withCommas(MIN_CONTEXT)} tokens of context, then pick it again so Claude Code knows its size.`)
+  } else if (loaded < MIN_CONTEXT) {
+    parts.push(`It is loaded with ${withCommas(loaded)} tokens of context, and Claude Code needs more than ${withCommas(MIN_CONTEXT)}. Reload it in LM Studio with more, then pick it again.`)
+  }
+  if (m.capabilities?.trained_for_tool_use !== true) {
+    parts.push("It wasn't trained for tool use, so Claude Code may not work with it.")
+  }
+
+  return parts.join(' ')
+}
+
+// One of LM Studio's models as the menus show it.
+export function localHit(m: LocalModel): SearchHit {
+  const name = m.display_name ?? m.key
+
+  return { id: m.key, name, label: `${name} (local)`, price: condition(m), detail: `${name}, a local model in LM Studio`, rank: null }
+}
+
+// LM Studio's chat models (an embedding model can't hold a conversation). Those trained for tool
+// use come first, as Claude Code leans on tools; the rest are listed with a warning, not hidden.
+export function localModels(models: LocalModel[]): SearchResult {
+  const untrained = (m: LocalModel) => Number(m.capabilities?.trained_for_tool_use !== true)
+  const hits = models
+    .filter(m => m.type === 'llm')
+    .sort((a, b) => untrained(a) - untrained(b))
+    .map(localHit)
+
+  return { title: 'Models in LM Studio on this computer', hits, provider: 'lmstudio' }
+}
+
+// LM Studio's models as text, for the /lmstudio command.
+export function localAsText(result: SearchResult) {
+  if (result.hits.length === 0) {
+    return NO_LOCAL_MODELS
+  }
+  const lines = result.hits.map(h => `${h.id}  -  ${h.name}, ${h.price}`)
+
+  return [`${result.title}:`, ...lines, 'Switch to one with: /lmstudio <id>'].join('\n')
+}

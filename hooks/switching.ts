@@ -1,10 +1,11 @@
 // Which model new sessions use: plain functions over the settings.json object. Reading and
 // writing the file happens in register.tsx.
 import type { AddedModel, SwitchChoice, SwitchState } from '../types'
+import { LMSTUDIO_BASE_URL } from './lmstudio'
 
 // Claude Code reads these from the `env` block of its user settings.json when a session starts.
-// Switching to OpenRouter sets them; switching back removes exactly these. Nothing else in the
-// file is ever changed, permissions included.
+// Switching to OpenRouter or LM Studio sets them; switching back removes exactly these. Nothing
+// else in the file is ever changed, permissions included.
 export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api'
 // Every model Claude Code may call: the main one, background tasks, helper agents, and the
 // haiku/sonnet/opus aliases, so nothing falls back to a paid Claude model through OpenRouter.
@@ -17,6 +18,19 @@ const MODEL_KEYS = [
   'CLAUDE_CODE_SUBAGENT_MODEL',
 ]
 const KEYS = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', ...MODEL_KEYS]
+
+// LM Studio's server asks for no key unless its "Require Authentication" setting is on; this
+// placeholder and the extra entry are what LM Studio's own guide for Claude Code sets.
+const LMSTUDIO_TOKEN = 'lmstudio'
+const ATTRIBUTION_KEY = 'CLAUDE_CODE_ATTRIBUTION_HEADER'
+// The model's real context, so Claude Code sums up a long conversation before it overflows.
+// Without it Claude Code assumes a window far larger than a local model has.
+const WINDOW_KEY = 'CLAUDE_CODE_MAX_CONTEXT_TOKENS'
+
+function withoutLmStudioKeys(env: Record<string, string>) {
+  delete env[ATTRIBUTION_KEY]
+  delete env[WINDOW_KEY]
+}
 
 const ANTHROPIC: SwitchChoice = { key: 'anthropic', label: 'Anthropic (Claude login)', detail: "Anthropic's Claude models on your Claude login" }
 // The built-in OpenRouter choices; models the user adds join them. key: [model id, label, detail]
@@ -42,6 +56,10 @@ export function parseSettings(text: string, path: string): Settings {
 export const formatSettings = (settings: Settings) => `${JSON.stringify(settings, null, 2)}\n`
 
 const isOpenRouter = (env: Record<string, string>) => (env.ANTHROPIC_BASE_URL ?? '').includes('openrouter.ai')
+const isLmStudio = (env: Record<string, string>) => env.ANTHROPIC_BASE_URL === LMSTUDIO_BASE_URL
+
+// The dropdown key of one of LM Studio's models, so it never collides with an OpenRouter id.
+export const localKey = (model: string) => `lmstudio:${model}`
 
 // What the plugin keeps in its store, read defensively.
 export const asAdded = (stored: unknown): AddedModel[] => (Array.isArray(stored) ? (stored as AddedModel[]) : [])
@@ -49,26 +67,33 @@ export const asLastModel = (stored: unknown) => (typeof stored === 'string' && s
 
 export function stateFrom(settings: Settings, added: AddedModel[]): SwitchState {
   const env = settings.env ?? {}
-  const openrouter = isOpenRouter(env)
-  const model = openrouter ? (env.ANTHROPIC_MODEL ?? null) : null
+  const mode = isOpenRouter(env) ? 'openrouter' : isLmStudio(env) ? 'lmstudio' : 'anthropic'
+  const model = mode === 'anthropic' ? null : (env.ANTHROPIC_MODEL ?? null)
   const choices: SwitchChoice[] = [
     ANTHROPIC,
     ...Object.entries(BUILT_IN).map(([key, [id, label, detail]]) => ({ key, model: id, label, detail })),
-    ...added.map(a => ({ key: a.model, model: a.model, label: a.label, detail: a.detail, custom: true })),
+    ...added.map(a => ({ key: a.provider ? localKey(a.model) : a.model, model: a.model, label: a.label, detail: a.detail, custom: true, provider: a.provider })),
   ]
-  const choice = openrouter ? choices.find(c => c.model !== undefined && c.model === model) : ANTHROPIC
-  const summary = openrouter
-    ? `New sessions use OpenRouter: ${choice?.detail ?? 'a model not in the list'} (${model ?? 'no model set'}).`
-    : 'New sessions use Anthropic (your Claude login).'
+  // The same id can be OpenRouter's and LM Studio's: only the one where sessions go is current.
+  const provider = mode === 'lmstudio' ? mode : undefined
+  const choice = mode === 'anthropic' ? ANTHROPIC : choices.find(c => c.model !== undefined && c.model === model && c.provider === provider)
+  const where = mode === 'lmstudio' ? 'LM Studio on this computer' : 'OpenRouter'
+  const summary =
+    mode === 'anthropic'
+      ? 'New sessions use Anthropic (your Claude login).'
+      : `New sessions use ${where}: ${choice?.detail ?? 'a model not in the list'} (${model ?? 'no model set'}).`
 
-  return { mode: openrouter ? 'openrouter' : 'anthropic', model, current: choice?.key ?? 'other', summary, choices }
+  return { mode, model, current: choice?.key ?? 'other', summary, choices }
 }
 
-// The settings with the OpenRouter entries removed, or 'already' when there are none.
+// The settings with the OpenRouter or LM Studio entries removed, or 'already' when there are none.
 export function withAnthropic(settings: Settings): Settings | 'already' {
   const env = { ...(settings.env ?? {}) }
-  if (!isOpenRouter(env)) {
+  if (!isOpenRouter(env) && !isLmStudio(env)) {
     return 'already'
+  }
+  if (isLmStudio(env)) {
+    withoutLmStudioKeys(env)
   }
   for (const key of KEYS) {
     delete env[key]
@@ -92,11 +117,39 @@ export function withModel(settings: Settings, model: string, apiKey: string): Se
   if (isOpenRouter(env) && MODEL_KEYS.every(k => env[k] === model) && (keepsKey || env.ANTHROPIC_AUTH_TOKEN === apiKey)) {
     return 'already'
   }
+  if (isLmStudio(env)) {
+    withoutLmStudioKeys(env)
+  }
   env.ANTHROPIC_BASE_URL = OPENROUTER_BASE_URL
   if (!keepsKey) {
     env.ANTHROPIC_AUTH_TOKEN = apiKey
   }
   env.ANTHROPIC_API_KEY = ''
+  for (const key of MODEL_KEYS) {
+    env[key] = model
+  }
+
+  return { ...settings, env }
+}
+
+// The settings pointing new sessions at LM Studio's local server with `model`, whose context is
+// `window` tokens when LM Studio says. No key of the user's is involved: an OpenRouter key in
+// settings.json is replaced by LM Studio's placeholder.
+export function withLmStudio(settings: Settings, model: string, window?: number): Settings | 'already' {
+  const env = { ...(settings.env ?? {}) }
+  const size = window === undefined ? undefined : String(window)
+  if (isLmStudio(env) && MODEL_KEYS.every(k => env[k] === model) && env[WINDOW_KEY] === size) {
+    return 'already'
+  }
+  env.ANTHROPIC_BASE_URL = LMSTUDIO_BASE_URL
+  env.ANTHROPIC_AUTH_TOKEN = LMSTUDIO_TOKEN
+  env.ANTHROPIC_API_KEY = ''
+  env[ATTRIBUTION_KEY] = '0'
+  if (size === undefined) {
+    delete env[WINDOW_KEY]
+  } else {
+    env[WINDOW_KEY] = size
+  }
   for (const key of MODEL_KEYS) {
     env[key] = model
   }

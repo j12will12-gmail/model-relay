@@ -1,10 +1,10 @@
 # Model-Relay
 
-**Switch Claude Code between Anthropic's Claude models and OpenRouter models from a dropdown, right above the prompt.**
+**Switch Claude Code between Anthropic's Claude models, OpenRouter models and local models in LM Studio from a dropdown, right above the prompt.**
 
-Version 1.1.0 · MIT license · A Claude Code plugin by James Willis
+Version 1.2.0 · MIT license · A Claude Code plugin by James Willis
 
-Model-Relay lets you choose which model your **new** Claude Code sessions use: Anthropic's Claude models on your normal Claude login, or any model on [OpenRouter](https://openrouter.ai), free or paid. Search OpenRouter's catalog by name, model id or type (such as "coding"), add the models you like to the dropdown, and always see which one is active in the status line.
+Model-Relay lets you choose which model your **new** Claude Code sessions use: Anthropic's Claude models on your normal Claude login, or any model on [OpenRouter](https://openrouter.ai), free or paid. Search OpenRouter's catalog by name, model id or type (such as "coding"), add the models you like to the dropdown, and always see which one is active in the status line. It can also run your sessions on a model in [LM Studio](https://lmstudio.ai) on your own computer, with no key and nothing sent anywhere.
 
 ```
 Model for new sessions: Anthropic (Claude login) ▾ [ Add or remove models ]
@@ -84,6 +84,7 @@ model.
 - [Requirements](#requirements)
 - [Using Model-Relay](#using-model-relay)
 - [OpenAI models through OpenRouter](#openai-models-through-openrouter)
+- [Local models in LM Studio](#local-models-in-lm-studio)
 - [Slash commands](#slash-commands)
 - [Examples](#examples)
 - [What it changes, sends and stores](#what-it-changes-sends-and-stores)
@@ -102,19 +103,21 @@ model.
   - Nemotron 3 Ultra, a free coding model (`nvidia/nemotron-3-ultra-550b-a55b:free`)
   - Qwen3 Coder, a paid model (`qwen/qwen3-coder`)
   - GPT-6.1 Terra, a paid OpenAI model (`openai/gpt-6.1-terra`)
-  - any OpenRouter models you add
+  - any OpenRouter models, and local models from LM Studio, that you add
 - **A search box** for OpenRouter's catalog. Search by name, model id, type (such as `coding`), or a mix (such as `free coding`).
 - **A [ Show OpenAI models ] button** that lists OpenAI's current models, ready to add. See [OpenAI models through OpenRouter](#openai-models-through-openrouter).
+- **A [ Show LM Studio models ] button** that lists the models LM Studio has on your computer, ready to add. See [Local models in LM Studio](#local-models-in-lm-studio).
 - **The active model in the status line**, for example `Model: Qwen3 Coder (paid)`.
 - **Slash commands** for everything in the dropdown.
 
-Only models that can use tools are offered, because Claude Code can't work without them.
+Only OpenRouter models that can use tools are offered, because Claude Code can't work without them. LM Studio's models are all listed, with a warning on those not trained for tool use.
 
 ## Requirements
 
 - **Claude Code**, recent enough to load plugin mods. Tested on Windows 11 with Claude Code 2.1.293.
 - **An OpenRouter account and API key**, for OpenRouter models ([Quick start](#quick-start) step 1 sets one up). Free models don't need any credit on the account. You don't need a key to switch back to Anthropic or to search.
-- **An internet connection**, to search OpenRouter.
+- **LM Studio**, for local models only, with a model downloaded and its local server running. No account or key is needed. Tested with LM Studio 0.4.32.
+- **An internet connection**, to search OpenRouter. Local models work without one.
 
 ## Using Model-Relay
 
@@ -127,12 +130,12 @@ Pick a model from the **Model for new sessions** dropdown, then start a new sess
 
 ### Add a model
 
-Click **[ Add or remove models ]** (or pick **+ Add or remove OpenRouter models...** from the dropdown). A search box opens:
+Click **[ Add or remove models ]** (or pick **+ Add or remove models...** from the dropdown). A search box opens:
 
 ```
-Add an OpenRouter model (only models that can use tools are listed)
+Add a model from OpenRouter (only models that can use tools are listed) or from LM Studio
 Search: name, model id, or type (e.g. deepseek, qwen/qwen3-coder, coding)
-[ Show OpenAI models ]
+[ Show OpenAI models ] [ Show LM Studio models ]
 ```
 
 Type and press **Enter**:
@@ -197,6 +200,44 @@ Model-Relay never sees or stores your OpenAI key. Three things to know, from [Op
 - If your OpenAI key fails or hits a rate limit, OpenRouter falls back to its own capacity by default and spends your OpenRouter credits. To stop that, set the key's **Shared capacity fallback** to "Never use shared capacity".
 - You still need your OpenRouter key: it is what Claude Code signs in with.
 
+## Local models in LM Studio
+
+[LM Studio](https://lmstudio.ai) runs models on your own computer. Its local server answers in the format Claude Code speaks, so Model-Relay points new sessions straight at it: no OpenRouter, no account, no key, and nothing leaves your computer.
+
+### Switch to a local model
+
+1. **Get LM Studio ready.** Install it from [lmstudio.ai](https://lmstudio.ai), download a model in it, and start its local server: turn the server on in LM Studio's **Developer** tab, or run `lms server start` in a terminal. Model-Relay looks for it at `http://localhost:1234`, LM Studio's default.
+2. **List its models.** In Claude Code, click **[ Add or remove models ]**, then **[ Show LM Studio models ]**:
+
+   ```
+   Models in LM Studio on this computer:
+   [ Add ]  Inkling 2 Mini (local)  thinkingmachines/inkling-2-mini  loaded, 65,536 context
+   [ Add ]  Qwen3 VL 4B (local)  qwen/qwen3-vl-4b  not loaded, up to 262,144 context
+   [ Add ]  Gemma 3n E4B (local)  google/gemma-3n-e4b  not loaded, up to 32,768 context, not trained for tool use
+   ```
+
+3. **Press [ Add ]** next to the model you want, then pick it from the dropdown. LM Studio's server must be running when you pick: Model-Relay asks it for the model's context length.
+4. **Start a new session.** The status line shows the model, for example `Model: Inkling 2 Mini (local)`. Keep LM Studio's server running while you use it.
+
+Or do it in one step with a slash command: `/lmstudio` lists the models, and `/lmstudio qwen/qwen3-vl-4b` adds that model to the dropdown and switches to it.
+
+To go back to Claude, pick **Anthropic (Claude login)** from the dropdown or type `/switchback`, then start a new session.
+
+### Choosing a local model that works
+
+Claude Code asks a lot of a model, and many local models aren't up to it. Three things matter:
+
+- **Tool use.** Claude Code works through tools (reading files, running commands). Models trained for tool use are listed first; the rest are marked "not trained for tool use" and will usually fail to do anything.
+- **Context length.** Claude Code's own instructions take up a lot of room. LM Studio recommends loading the model with more than about 25,000 tokens of context; set the context length when you load the model in LM Studio. A loaded model with less is marked "too little context for Claude Code". When you switch, Model-Relay tells Claude Code the context length the model is loaded with, so Claude Code sums up a long conversation before it overflows. If you reload the model with a different context length, pick it again (or run `/lmstudio` with its id) so Claude Code learns the new size. For a model that isn't loaded, Model-Relay can only pass on the most the model supports, so load it first.
+- **Speed.** Claude Code sends several thousand tokens of instructions before your first word, and a local model has to read them all. On a modest machine the first answer of a session can take minutes. A model that isn't loaded is also loaded by LM Studio on the first request.
+
+Embedding models are left out of the list, because they can't hold a conversation.
+
+### What Model-Relay doesn't do for LM Studio yet
+
+- **A different address or port.** It only looks at `http://localhost:1234`. If your server uses another port, change it back to 1234 in LM Studio.
+- **Require Authentication.** If that setting is on in LM Studio's server settings, turn it off: Model-Relay has no place to put an LM Studio API token.
+
 ## Slash commands
 
 | Command | What it does |
@@ -208,6 +249,8 @@ Model-Relay never sees or stores your OpenAI key. Three things to know, from [Op
 | `/switchqwen` | New sessions use Qwen3 Coder (paid) |
 | `/switchgpt` | New sessions use GPT-6.1 Terra, an OpenAI model (paid) |
 | `/switchmodel <id>` | New sessions use any OpenRouter model by its id (checked with OpenRouter first) |
+| `/lmstudio` | List the models in LM Studio on this computer |
+| `/lmstudio <id>` | New sessions use that LM Studio model, which is also added to the dropdown |
 | `/findmodel <words>` | Search OpenRouter by type or name, such as `/findmodel coding` |
 | `/addmodel <id>` | Add a model to the dropdown. With no id it opens the search box; with words it searches |
 | `/removemodel <id>` | Take a model you added off the dropdown |
@@ -216,20 +259,23 @@ Model-Relay never sees or stores your OpenAI key. Three things to know, from [Op
 ## Examples
 
 1. **Try a free coding model.** Click **[ Add or remove models ]**, type `free coding`, press Enter, then press **[ Add ]** next to a model. Pick it from the dropdown and start a new session.
-2. **Go back to Claude.** Pick "Anthropic (Claude login)" from the dropdown, or type `/switchback`, then start a new session.
-3. **Check what new sessions will use.** Type `/claudemode`, or look at the status line.
+2. **Run on a local model.** Start LM Studio's server, type `/lmstudio` to see its models, then `/lmstudio` followed by a model's id. Start a new session.
+3. **Go back to Claude.** Pick "Anthropic (Claude login)" from the dropdown, or type `/switchback`, then start a new session.
+4. **Check what new sessions will use.** Type `/claudemode`, or look at the status line.
 
 ## What it changes, sends and stores
 
 Model-Relay does exactly the following, and nothing else.
 
-**Your Claude Code settings.** Switching edits the `env` block of Claude Code's user `settings.json` (`~/.claude/settings.json`, or the folder `CLAUDE_CONFIG_DIR` names). Switching to OpenRouter sets these nine entries: `ANTHROPIC_BASE_URL` (to `https://openrouter.ai/api`), `ANTHROPIC_AUTH_TOKEN` (your OpenRouter key), `ANTHROPIC_API_KEY` (empty), and `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` (all set to the chosen model). Switching back to Anthropic removes those nine entries. It never changes anything else in the file, including permissions. If `settings.json` isn't valid JSON, it leaves the file alone and tells you.
+**Your Claude Code settings.** Switching edits the `env` block of Claude Code's user `settings.json` (`~/.claude/settings.json`, or the folder `CLAUDE_CONFIG_DIR` names). Switching to OpenRouter sets these nine entries: `ANTHROPIC_BASE_URL` (to `https://openrouter.ai/api`), `ANTHROPIC_AUTH_TOKEN` (your OpenRouter key), `ANTHROPIC_API_KEY` (empty), and `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` (all set to the chosen model). Switching to LM Studio sets the same nine, with `ANTHROPIC_BASE_URL` set to `http://localhost:1234` and `ANTHROPIC_AUTH_TOKEN` to the placeholder `lmstudio`, plus two more: `CLAUDE_CODE_ATTRIBUTION_HEADER` (set to `0`, as LM Studio's guide for Claude Code says) and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the model's context length). Switching back to Anthropic removes those entries. It never changes anything else in the file, including permissions. If `settings.json` isn't valid JSON, it leaves the file alone and tells you.
 
 **Where your sessions go.** While new sessions use OpenRouter, Claude Code sends everything a session normally sends to Anthropic to OpenRouter instead: your prompts, the files and command output Claude reads, and the conversation. OpenRouter passes it to the company that runs the model you picked. Their policies apply, not Anthropic's: see [OpenRouter's privacy policy](https://openrouter.ai/privacy) and [terms](https://openrouter.ai/terms). Paid models are billed to your OpenRouter account. Free models can be slow, rate-limited or retired. In OpenRouter mode, claude.ai connectors such as Gmail and Google Drive aren't available; switch back to Anthropic to use them.
 
-**What the plugin itself sends.** Only one kind of request: when you search or add a model, it reads OpenRouter's public model list from `https://openrouter.ai/api/v1/models`. That request carries no key and nothing about you or your work.
+While new sessions use LM Studio, Claude Code sends all of that to LM Studio's server on your own computer instead, and it goes no further. In LM Studio mode, too, claude.ai connectors aren't available.
 
-**What it stores.** Your OpenRouter key, in Claude Code's secure storage, plus in `settings.json` while OpenRouter is in use. The list of models you added, and the OpenRouter model you used last, in the plugin's own storage on your computer. Model-Relay has no server, no analytics and no telemetry. See [PRIVACY.md](PRIVACY.md).
+**What the plugin itself sends.** Two kinds of request. When you search or add an OpenRouter model, it reads OpenRouter's public model list from `https://openrouter.ai/api/v1/models`. When you list LM Studio's models, it reads them from `http://localhost:1234/api/v1/models`, which is LM Studio on your own computer. Neither request carries a key or anything about you or your work.
+
+**What it stores.** Your OpenRouter key, in Claude Code's secure storage, plus in `settings.json` while OpenRouter is in use. The list of models you added (OpenRouter's and LM Studio's), and the OpenRouter model you used last, in the plugin's own storage on your computer. Model-Relay has no server, no analytics and no telemetry. See [PRIVACY.md](PRIVACY.md).
 
 If your `settings.json` already holds an OpenRouter key from switching some other way, switching between OpenRouter models keeps that key even when you haven't given Model-Relay one.
 
@@ -242,6 +288,11 @@ If your `settings.json` already holds an OpenRouter key from switching some othe
 | The model didn't change | Switches apply to **new** sessions. Start a new one. |
 | A note says the model "isn't described by this version's model catalog" | Expected for OpenRouter models: Claude Code doesn't know their context size, so it keeps conversations within 200k tokens. Nothing is wrong. |
 | A model gives errors after switching | It may be rate-limited, retired, or out of credit on your OpenRouter account. Pick another model, or `/switchback`. |
+| "LM Studio isn't answering" | Open LM Studio and start its local server: the **Developer** tab, or `lms server start` in a terminal. It must be on port 1234. |
+| "LM Studio's server asks for an API token" | Turn off **Require Authentication** in LM Studio's server settings. |
+| A local model answers with errors, or does nothing useful | Pick a model trained for tool use, and load it in LM Studio with more than about 25,000 tokens of context. See [Choosing a local model that works](#choosing-a-local-model-that-works). |
+| A local model's first answer takes very long | The model has to read Claude Code's instructions first, and LM Studio may still be loading it. Load it in LM Studio beforehand, use a smaller or faster model, or wait. |
+| "LM Studio no longer has a model with the id ..." | The model was deleted or renamed in LM Studio. Remove it under **Models you added**, then add it again from **[ Show LM Studio models ]**. |
 | "Search failed" | Check your internet connection. OpenRouter may also be down; try again in a moment. |
 | "isn't valid JSON" | Fix the syntax error in the named `settings.json`; Model-Relay won't write to a file it can't read. |
 | In a terminal, clicking a dropdown option does nothing | Press Ctrl+X then Tab to reach the dropdown, use the arrow keys, and press Enter. |
@@ -258,10 +309,15 @@ Or have updates arrive automatically: at a Claude Code prompt in a terminal, run
 
 ## Uninstall
 
-Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `/plugin`, or run `claude plugin uninstall model-relay@j12will12-gmail` in a terminal. If you uninstall while OpenRouter is in use, remove the nine `env` entries listed above from your `settings.json` yourself, or new sessions keep using OpenRouter.
+Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `/plugin`, or run `claude plugin uninstall model-relay@j12will12-gmail` in a terminal. If you uninstall while OpenRouter or LM Studio is in use, remove the `env` entries listed above from your `settings.json` yourself, or new sessions keep going there.
 
 ## Version history
 
+- **1.2.0** (December 21, 2026): added local models in LM Studio. A
+  **[ Show LM Studio models ]** button and the `/lmstudio` command list the
+  models LM Studio has on your computer; add one and new sessions run on
+  it, with no key and nothing leaving your computer. Claude Code is told
+  the model's context length, so long conversations are summed up in time.
 - **1.1.0** (November 10, 2026): added OpenAI models. GPT-6.1 Terra is in the
   dropdown with its own `/switchgpt` command, a **[ Show OpenAI models ]**
   button lists the rest, and the README explains how to reach OpenAI's models

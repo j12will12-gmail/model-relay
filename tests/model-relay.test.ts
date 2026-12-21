@@ -27,6 +27,22 @@ const CATALOG = [
   // A router that picks a model per request: OpenRouter lists its price as -1.
   model('openrouter/auto', 'Auto Router', '-1', '-1', ['tools']),
 ]
+// What LM Studio's local server lists: a loaded model, an embedding model, one not trained for
+// tool use, and one that is.
+const local = (key: string, display_name: string, type: string, max: number, tools: boolean, loaded?: number) => ({
+  key,
+  display_name,
+  type,
+  max_context_length: max,
+  loaded_instances: loaded === undefined ? [] : [{ id: key, config: { context_length: loaded } }],
+  capabilities: { trained_for_tool_use: tools },
+})
+const LOCAL = [
+  local('qwen2.5-vl-7b-instruct', 'Qwen2.5 VL 7B Instruct', 'llm', 128000, false),
+  local('text-embedding-nomic-embed-text-v1.5', 'Nomic Embed Text v1.5', 'embedding', 2048, false),
+  local('thinkingmachines/inkling-2-mini', 'Inkling 2 Mini', 'llm', 1048576, true, 65536),
+  local('qwen/qwen3-vl-4b', 'Qwen3 VL 4B', 'llm', 262144, true),
+]
 // OpenRouter's programming ranking, best first; the model without tools is ranked but never shown.
 const CODING = ['meta-llama/llama-5-70b', 'acme/no-tools', 'deepseek/deepseek-v4-pro']
 
@@ -35,11 +51,13 @@ type World = {
   status?: number // OpenRouter's answer to the catalog request
   slow?: { clock: MockClock; ms: number } // OpenRouter answers only after this long
   env?: Record<string, string>
+  lmstudio?: 'off' | 'locked' // LM Studio's server isn't running, or asks for a token
+  stored?: Record<string, unknown> // what the plugin's store holds from earlier sessions
 }
 
-function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME } }: World = {}) {
+function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME }, lmstudio, stored }: World = {}) {
   mock.env(on, env)
-  mock.store(on)
+  mock.store(on, stored)
   // Paths reach the hooks beneath in the platform's own spelling (backslashes on Windows).
   const norm = (path: string) => path.split('\\').join('/')
   const files = new Map<string, string>()
@@ -65,6 +83,13 @@ function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME
   const fetched: string[] = []
   on('http.fetch', async (_$, e) => {
     fetched.push(e.url)
+    if (e.url.startsWith('http://localhost:1234/')) {
+      if (lmstudio === 'off') {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:1234')
+      }
+      const answer = lmstudio === 'locked' ? 401 : 200
+      return { value: { status: answer, ok: answer === 200, headers: {}, text: JSON.stringify({ models: LOCAL }) } }
+    }
     if (slow) {
       await slow.clock.sleep(slow.ms)
     }
@@ -337,7 +362,7 @@ test('the slash commands switch, search, add and remove', KEY, async ($, on) => 
   await $.session.start(START)
   expect(w.commands).toEqual([
     'switchback', 'switchopenrouter', 'switchfree', 'switchcoder', 'switchqwen', 'switchgpt', 'claudemode',
-    'addmodel', 'findmodel', 'removemodel', 'switchmodel',
+    'addmodel', 'findmodel', 'removemodel', 'switchmodel', 'lmstudio',
   ])
 
   expect((await $.command.run(typed('switchcoder')))?.text).toMatch(/Switched to Nemotron 3 Ultra/)
@@ -389,6 +414,135 @@ test('an OpenAI model is built in, and the OpenAI button lists the rest without 
   await ui.select({ key: 'model', value: 'openai/gpt-6-luna' })
   expect(w.read().env?.ANTHROPIC_MODEL).toBe('openai/gpt-6-luna')
   await ui.unmount()
+})
+
+test("LM Studio's chat models are listed, added and switched to with no key, and switching back removes its entries", async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: { theme: 'dark', env: { MY_VAR: 'keep' } } })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'lmstudio' })
+  expect(w.fetched.at(-1)).toBe('http://localhost:1234/api/v1/models')
+  expect(await ui.find({ type: 'Text', text: /Models in LM Studio on this computer/ })).toBeDefined()
+  // Models trained for tool use first; the rest carry a warning; embedding models are left out.
+  expect(await ui.find({ type: 'Text', text: /^ Inkling 2 Mini \(local\)  thinkingmachines\/inkling-2-mini  loaded, 65,536 context$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Qwen2\.5 VL 7B Instruct \(local\).*not loaded, up to 128,000 context, not trained for tool use/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Nomic/ })).toBeUndefined()
+  expect(await ui.find({ key: 'add-3' })).toBeUndefined()
+
+  await ui.press({ key: 'add-0' })
+  expect(await ui.find({ type: 'Text', text: /Added Inkling 2 Mini \(local\) \(thinkingmachines\/inkling-2-mini\)/ })).toBeDefined()
+  expect(w.fetched.filter(url => url.includes('openrouter.ai'))).toEqual([])
+
+  await ui.select({ key: 'model', value: 'lmstudio:thinkingmachines/inkling-2-mini' })
+  expect(w.read()).toEqual({
+    theme: 'dark',
+    env: {
+      MY_VAR: 'keep',
+      ANTHROPIC_BASE_URL: 'http://localhost:1234',
+      ANTHROPIC_AUTH_TOKEN: 'lmstudio',
+      ANTHROPIC_API_KEY: '',
+      CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
+      CLAUDE_CODE_MAX_CONTEXT_TOKENS: '65536', // what it is loaded with, not the most it can hold
+      ANTHROPIC_MODEL: 'thinkingmachines/inkling-2-mini',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'thinkingmachines/inkling-2-mini',
+      ANTHROPIC_SMALL_FAST_MODEL: 'thinkingmachines/inkling-2-mini',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'thinkingmachines/inkling-2-mini',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'thinkingmachines/inkling-2-mini',
+      CLAUDE_CODE_SUBAGENT_MODEL: 'thinkingmachines/inkling-2-mini',
+    },
+  })
+  expect((await ui.find({ key: 'model' }))?.props.value).toBe('lmstudio:thinkingmachines/inkling-2-mini')
+  expect(w.status.at(-1)).toBe('Model: Inkling 2 Mini (local)')
+  expect(await ui.find({ type: 'Text', text: /Keep LM Studio's server running\.$/ })).toBeDefined()
+  expect((await $.command.run(typed('claudemode')))?.text).toMatch(
+    /New sessions use LM Studio on this computer: Inkling 2 Mini, a local model in LM Studio \(thinkingmachines\/inkling-2-mini\)/,
+  )
+
+  await ui.select({ key: 'model', value: 'anthropic' })
+  expect(w.read()).toEqual({ theme: 'dark', env: { MY_VAR: 'keep' } })
+
+  // It stays in the list until removed.
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'remove-0' })
+  expect(await ui.find({ type: 'Text', text: /Removed thinkingmachines\/inkling-2-mini/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('/lmstudio lists and switches, and moving on to OpenRouter clears what was set for LM Studio', KEY, async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {} })
+  await $.session.start(START)
+  const listed = (await $.command.run(typed('lmstudio')))?.text
+  expect(listed).toMatch(/thinkingmachines\/inkling-2-mini  -  Inkling 2 Mini, loaded, 65,536 context/)
+  expect(listed).not.toMatch(/Nomic/)
+  expect((await $.command.run(typed('lmstudio', 'nope')))?.text).toMatch(/LM Studio has no model with the id "nope"/)
+  expect(w.writes).toEqual([])
+
+  // The id matches whatever its capitals, and the model joins the dropdown under its name.
+  expect((await $.command.run(typed('lmstudio', 'Qwen/Qwen3-VL-4B')))?.text).toMatch(
+    /Switched to Qwen3 VL 4B \(local\)\. Start a new session to use it\. Keep LM Studio's server running\. It isn't loaded: .* more than 25,000 tokens of context, then pick it again/,
+  )
+  expect(w.read().env?.ANTHROPIC_MODEL).toBe('qwen/qwen3-vl-4b')
+  expect(w.read().env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('262144')
+  expect((await $.command.run(typed('lmstudio', 'qwen/qwen3-vl-4b')))?.text).toMatch(/Already set to Qwen3 VL 4B \(local\)/)
+  // /switchopenrouter still means the OpenRouter model used last, never a local one.
+  expect((await $.command.run(typed('switchopenrouter')))?.text).toMatch(/Switched to OpenRouter free router/)
+  expect(w.read().env).toEqual({
+    ANTHROPIC_BASE_URL: 'https://openrouter.ai/api',
+    ANTHROPIC_AUTH_TOKEN: 'sk-or-test',
+    ANTHROPIC_API_KEY: '',
+    ANTHROPIC_MODEL: 'openrouter/free',
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: 'openrouter/free',
+    ANTHROPIC_SMALL_FAST_MODEL: 'openrouter/free',
+    ANTHROPIC_DEFAULT_SONNET_MODEL: 'openrouter/free',
+    ANTHROPIC_DEFAULT_OPUS_MODEL: 'openrouter/free',
+    CLAUDE_CODE_SUBAGENT_MODEL: 'openrouter/free',
+  })
+})
+
+test('with LM Studio off or locked it says what to do, and settings stay as they were', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {}, lmstudio: 'off' })
+  await $.session.start(START)
+  expect((await $.command.run(typed('lmstudio')))?.text).toMatch(/LM Studio isn't answering at http:\/\/localhost:1234\. Open LM Studio and start its server/)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'lmstudio' })
+  expect(await ui.find({ type: 'Text', text: /^LM Studio isn't answering/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Asking LM Studio/ })).toBeUndefined()
+  await ui.unmount()
+  expect(w.writes).toEqual([])
+})
+
+test('picking a local model added earlier asks LM Studio first, and changes nothing while it is off', async ($, on) => {
+  mock.clock(on)
+  const off = world(on, { settings: {}, lmstudio: 'off', stored: { added: [{ model: 'thinkingmachines/inkling-2-mini', label: 'Inkling 2 Mini (local)', detail: 'Inkling 2 Mini, a local model in LM Studio', provider: 'lmstudio' }] } })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.select({ key: 'model', value: 'lmstudio:thinkingmachines/inkling-2-mini' })
+  expect(await ui.find({ type: 'Text', text: /^LM Studio isn't answering/ })).toBeDefined()
+  expect(off.writes).toEqual([])
+  await ui.unmount()
+})
+
+test('a local model LM Studio no longer has is not switched to', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {}, stored: { added: [{ model: 'deleted/model', label: 'Deleted (local)', detail: 'Deleted, a local model in LM Studio', provider: 'lmstudio' }] } })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.select({ key: 'model', value: 'lmstudio:deleted/model' })
+  expect(await ui.find({ type: 'Text', text: /LM Studio no longer has a model with the id "deleted\/model"/ })).toBeDefined()
+  expect(w.writes).toEqual([])
+  await ui.unmount()
+})
+
+test('an LM Studio server that asks for a token is reported as such', async ($, on) => {
+  mock.clock(on)
+  world(on, { settings: {}, lmstudio: 'locked' })
+  await $.session.start(START)
+  expect((await $.command.run(typed('lmstudio')))?.text).toMatch(/asks for an API token.*Turn off Require Authentication/)
 })
 
 test('mobile gets one button per model', KEY, async ($, on) => {
