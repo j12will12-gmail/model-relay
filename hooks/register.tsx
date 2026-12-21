@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AddedModel, Provider, SearchHit, SearchResult, SwitchChoice, SwitchState } from '../types'
 import { asText, canUseTools, catalogUrl, fromProvider, parseCatalog, plan, select, summary, wordsOf } from './catalog'
 import type { LocalModel } from './lmstudio'
-import { advice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, loadedModel, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
+import { advice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, loadedModel, LOCAL_TOOLS, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
 import type { Settings } from './switching'
 import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, LMSTUDIO_KEY, parseSettings, stateFrom, withAnthropic, withLmStudio, withModel } from './switching'
 
@@ -36,6 +36,8 @@ const MODEL_COMMANDS = [
 
 const MANAGE = '__manage'
 const NEW_SESSION = 'Start a new session to use it.'
+// Claude Code gives a running session the new address at once, but not the new model.
+const NOT_THIS_ONE = "Don't carry on in this one: it may already be sending to LM Studio."
 const NO_KEY =
   'Set your OpenRouter API key first: run /plugin configure model-relay@j12will12-gmail. Get a key at https://openrouter.ai/settings/keys.'
 const SEARCH_TIMEOUT_MS = 25000
@@ -178,7 +180,7 @@ async function switchTo($: EngineInterface, apiKey: string, model: string | null
       ? NO_KEY
       : outcome === 'already'
         ? `Already set to ${labelOf(state)}.`
-        : [`Switched to ${labelOf(state)}. ${NEW_SESSION}`, ...(theirs ? ["Keep LM Studio's server running.", advice(theirs)] : [])].filter(Boolean).join(' ')
+        : [`Switched to ${labelOf(state)}. ${NEW_SESSION}`, ...(theirs ? [NOT_THIS_ONE, "Keep LM Studio's server running.", advice(theirs)] : [])].filter(Boolean).join(' ')
   await update($, note, () => text)
   if (outcome === 'switched') {
     $.ui.toast(text)
@@ -498,6 +500,16 @@ export const register: Register = (on, options) => {
       return switchTo($, apiKey, hit.id, 'lmstudio', models)
     }),
   ).catch(commandFailed)
+
+  // A session on LM Studio is offered the core tools alone (LOCAL_TOOLS says why). MCP servers and
+  // their settings are left as they are, and sessions elsewhere are offered everything.
+  on('tool.offer', async ($, e, next) => {
+    if (!LOCAL_TOOLS.has(e.tool) && (await $.env.get('ANTHROPIC_BASE_URL')) === LMSTUDIO_BASE_URL) {
+      return { isOffered: false }
+    }
+
+    return next(e)
+  })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const state = await read($, setting)

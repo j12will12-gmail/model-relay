@@ -9,6 +9,14 @@ export const LMSTUDIO_MODELS_URL = `${LMSTUDIO_BASE_URL}/api/v1/models`
 // LM Studio's advice for Claude Code: its instructions and tools need more context than this.
 const MIN_CONTEXT = 25000
 
+// The tools a session on LM Studio is offered. LM Studio can't load tools on demand, so every tool
+// offered goes with every request: a few MCP servers' worth is more than a local model's whole
+// context, and the rest of Claude Code's own (scheduling, subagents, worktrees...) would be
+// minutes of reading before its first word.
+export const LOCAL_TOOLS = new Set([
+  'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep', 'Bash', 'PowerShell', 'TaskStop', 'WebFetch', 'Skill', 'AskUserQuestion', 'ExitPlanMode',
+])
+
 export const NO_LOCAL_MODELS = 'LM Studio has no chat models downloaded. Download one in LM Studio, then try again.'
 
 export type LocalModel = {

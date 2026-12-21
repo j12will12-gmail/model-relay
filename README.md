@@ -75,8 +75,8 @@ model.
 4. **Open the Claude Code desktop app**, then either **start a new session** or
    **click an existing session**. Model-Relay appears above the command prompt.
    **Pick a model** from that dropdown, then start a new session for it to
-   take effect: a session that's already running keeps the model it started
-   with.
+   take effect. Don't carry on in a session that was already running: Claude
+   Code may send its next message to the new service without the new model.
 
 ## Contents
 
@@ -232,13 +232,19 @@ The **LM Studio (local model)** entry follows whatever LM Studio has loaded. To 
 
 Or use a slash command: `/lmstudio` lists the models, and `/lmstudio qwen/qwen3-vl-4b` adds that model to the dropdown and switches to it.
 
+### What a local session can and can't use
+
+LM Studio can't load tools on demand the way Anthropic's service does, so every tool on offer goes with every request. A few MCP servers can add up to more than a local model's whole context. So in LM Studio sessions Model-Relay offers the model only Claude Code's core tools: reading, writing, editing and searching files, running commands, fetching web pages, skills, asking you questions and leaving plan mode.
+
+**MCP servers and connectors, subagents, web search and scheduling aren't available in LM Studio sessions.** Your MCP servers and their settings aren't changed, and sessions on Anthropic or OpenRouter have everything as before.
+
 ### Choosing a local model that works
 
 Claude Code asks a lot of a model, and many local models aren't up to it. Three things matter:
 
 - **Tool use.** Claude Code works through tools (reading files, running commands). Models trained for tool use are listed first; the rest are marked "not trained for tool use" and will usually fail to do anything.
 - **Context length.** Claude Code's own instructions take up a lot of room. LM Studio recommends loading the model with more than about 25,000 tokens of context; set the context length when you load the model in LM Studio. A loaded model with less is marked "too little context for Claude Code". When you switch, Model-Relay tells Claude Code the context length the model is loaded with, so Claude Code sums up a long conversation before it overflows. If you reload the model with a different context length, or load a different model, run `/switchlmstudio` (or pick the model again) so Claude Code learns the new size. For a model that isn't loaded, Model-Relay can only pass on the most the model supports, so load it first.
-- **Speed.** Claude Code sends several thousand tokens of instructions before your first word, and a local model has to read them all. On a modest machine the first answer of a session can take minutes, with nothing on screen meanwhile. Model-Relay sets Claude Code to wait up to 30 minutes for it instead of the usual 5. A model that isn't loaded is also loaded by LM Studio on the first request.
+- **Speed.** Claude Code sends several thousand tokens of instructions before your first word, and a local model has to read them all. On a modest machine the first answer of a session can take several minutes, with nothing on screen meanwhile; later answers come faster, because LM Studio remembers what it has read. Model-Relay sets Claude Code to wait up to 30 minutes for it instead of the usual 5. A model that isn't loaded is also loaded by LM Studio on the first request.
 
 Embedding models are left out of the list, because they can't hold a conversation.
 
@@ -277,7 +283,7 @@ Embedding models are left out of the list, because they can't hold a conversatio
 
 Model-Relay does exactly the following, and nothing else.
 
-**Your Claude Code settings.** Switching edits the `env` block of Claude Code's user `settings.json` (`~/.claude/settings.json`, or the folder `CLAUDE_CONFIG_DIR` names). Switching to OpenRouter sets these nine entries: `ANTHROPIC_BASE_URL` (to `https://openrouter.ai/api`), `ANTHROPIC_AUTH_TOKEN` (your OpenRouter key), `ANTHROPIC_API_KEY` (empty), and `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` (all set to the chosen model). Switching to LM Studio sets the same nine, with `ANTHROPIC_BASE_URL` set to `http://localhost:1234` and `ANTHROPIC_AUTH_TOKEN` to the placeholder `lmstudio`, plus four more: `CLAUDE_CODE_ATTRIBUTION_HEADER` (set to `0`, as LM Studio's guide for Claude Code says), `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the model's context length), and `CLAUDE_STREAM_IDLE_TIMEOUT_MS` (30 minutes) with `API_FORCE_IDLE_TIMEOUT` (`0`), which let Claude Code wait for a slow local model instead of giving up after 5 minutes of silence. Switching back to Anthropic removes those entries. It never changes anything else in the file, including permissions. If `settings.json` isn't valid JSON, it leaves the file alone and tells you.
+**Your Claude Code settings.** Switching edits the `env` block of Claude Code's user `settings.json` (`~/.claude/settings.json`, or the folder `CLAUDE_CONFIG_DIR` names). Switching to OpenRouter sets these nine entries: `ANTHROPIC_BASE_URL` (to `https://openrouter.ai/api`), `ANTHROPIC_AUTH_TOKEN` (your OpenRouter key), `ANTHROPIC_API_KEY` (empty), and `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` (all set to the chosen model). Switching to LM Studio sets the same nine, with `ANTHROPIC_BASE_URL` set to `http://localhost:1234` and `ANTHROPIC_AUTH_TOKEN` to the placeholder `lmstudio`, plus five more: `ENABLE_TOOL_SEARCH` (`false`, because LM Studio refuses requests that load tools on demand), `CLAUDE_CODE_ATTRIBUTION_HEADER` (set to `0`, as LM Studio's guide for Claude Code says), `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the model's context length), and `CLAUDE_STREAM_IDLE_TIMEOUT_MS` (30 minutes) with `API_FORCE_IDLE_TIMEOUT` (`0`), which let Claude Code wait for a slow local model instead of giving up after 5 minutes of silence. Switching back to Anthropic removes those entries. It never changes anything else in the file, including permissions. If `settings.json` isn't valid JSON, it leaves the file alone and tells you.
 
 **Where your sessions go.** While new sessions use OpenRouter, Claude Code sends everything a session normally sends to Anthropic to OpenRouter instead: your prompts, the files and command output Claude reads, and the conversation. OpenRouter passes it to the company that runs the model you picked. Their policies apply, not Anthropic's: see [OpenRouter's privacy policy](https://openrouter.ai/privacy) and [terms](https://openrouter.ai/terms). Paid models are billed to your OpenRouter account. Free models can be slow, rate-limited or retired. In OpenRouter mode, claude.ai connectors such as Gmail and Google Drive aren't available; switch back to Anthropic to use them.
 
@@ -298,6 +304,7 @@ If your `settings.json` already holds an OpenRouter key from switching some othe
 | The model didn't change | Switches apply to **new** sessions. Start a new one. |
 | A note says the model "isn't described by this version's model catalog" | Expected for OpenRouter models: Claude Code doesn't know their context size, so it keeps conversations within 200k tokens. Nothing is wrong. |
 | A model gives errors after switching | It may be rate-limited, retired, or out of credit on your OpenRouter account. Pick another model, or `/switchback`. |
+| "Server error", retrying again and again, on a local model | The request may be larger than the model's context: LM Studio's log then says "exceeds the available context size". Start a new session after switching, and load the model with more context if it still happens. |
 | "LM Studio isn't answering" | Open LM Studio and start its local server: the **Developer** tab, or `lms server start` in a terminal. It must be on port 1234. |
 | "LM Studio's server asks for an API token" | Turn off **Require Authentication** in LM Studio's server settings. |
 | A local model answers with errors, or does nothing useful | Pick a model trained for tool use, and load it in LM Studio with more than about 25,000 tokens of context. See [Choosing a local model that works](#choosing-a-local-model-that-works). |
@@ -329,7 +336,8 @@ Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `
   computer. A **[ Show LM Studio models ]** button and the `/lmstudio`
   command list its other models, to add by name. Claude Code is told
   the model's context length, so long conversations are summed up in time,
-  and waits up to 30 minutes for a slow model's answer instead of 5.
+  and waits up to 30 minutes for a slow model's answer instead of 5. Local
+  sessions are offered Claude Code's core tools only, so requests fit.
 - **1.1.0** (November 10, 2026): added OpenAI models. GPT-6.1 Terra is in the
   dropdown with its own `/switchgpt` command, a **[ Show OpenAI models ]**
   button lists the rest, and the README explains how to reach OpenAI's models

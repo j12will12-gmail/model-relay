@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { MockClock } from 'claude-code/testing'
+import type { Engine, MockClock } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 // Everything beneath the plugin is faked here: settings.json, OpenRouter's catalog, the store.
@@ -445,6 +445,7 @@ test("LM Studio's chat models are listed, added and switched to with no key, and
       ANTHROPIC_AUTH_TOKEN: 'lmstudio',
       ANTHROPIC_API_KEY: '',
       CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
+      ENABLE_TOOL_SEARCH: 'false',
       CLAUDE_STREAM_IDLE_TIMEOUT_MS: '1800000', // a slow local model gets 30 minutes of silence, not 5
       API_FORCE_IDLE_TIMEOUT: '0',
       CLAUDE_CODE_MAX_CONTEXT_TOKENS: '65536', // what it is loaded with, not the most it can hold
@@ -458,7 +459,7 @@ test("LM Studio's chat models are listed, added and switched to with no key, and
   })
   expect((await ui.find({ key: 'model' }))?.props.value).toBe('lmstudio:thinkingmachines/inkling-2-mini')
   expect(w.status.at(-1)).toBe('Model: Inkling 2 Mini (local)')
-  expect(await ui.find({ type: 'Text', text: /Keep LM Studio's server running\.$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Don't carry on in this one.*Keep LM Studio's server running\.$/ })).toBeDefined()
   expect((await $.command.run(typed('claudemode')))?.text).toMatch(
     /New sessions use LM Studio on this computer: Inkling 2 Mini, a local model in LM Studio \(thinkingmachines\/inkling-2-mini\)/,
   )
@@ -485,7 +486,7 @@ test('/lmstudio lists and switches, and moving on to OpenRouter clears what was 
 
   // The id matches whatever its capitals, and the model joins the dropdown under its name.
   expect((await $.command.run(typed('lmstudio', 'Qwen/Qwen3-VL-4B')))?.text).toMatch(
-    /Switched to Qwen3 VL 4B \(local\)\. Start a new session to use it\. Keep LM Studio's server running\. It isn't loaded: .* more than 25,000 tokens of context, then pick it again/,
+    /Switched to Qwen3 VL 4B \(local\)\. Start a new session to use it\. Don't carry on in this one: .* Keep LM Studio's server running\. It isn't loaded: .* more than 25,000 tokens of context, then pick it again/,
   )
   expect(w.read().env?.ANTHROPIC_MODEL).toBe('qwen/qwen3-vl-4b')
   expect(w.read().env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('262144')
@@ -520,7 +521,7 @@ test('LM Studio is in the dropdown from the start: picking it switches to the mo
   // Nothing was added to the list: LM Studio's own entry names the model.
   expect((await ui.find({ key: 'model' }))?.props.value).toBe('lmstudio')
   expect(w.status.at(-1)).toBe('Model: LM Studio: thinkingmachines/inkling-2-mini')
-  expect(await ui.find({ type: 'Text', text: /^Switched to LM Studio: thinkingmachines\/inkling-2-mini\. Start a new session to use it\. Keep LM Studio's server running\.$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Switched to LM Studio: thinkingmachines\/inkling-2-mini\. Start a new session to use it\. Don't carry on in this one: .* Keep LM Studio's server running\.$/ })).toBeDefined()
   expect((await $.command.run(typed('claudemode')))?.text).toMatch(
     /New sessions use LM Studio on this computer: the model it had loaded when you switched \(thinkingmachines\/inkling-2-mini\)/,
   )
@@ -543,6 +544,28 @@ test('picking LM Studio with no model loaded lists its models and changes nothin
   expect(await ui.find({ key: 'add-0' })).toBeDefined()
   expect(w.writes).toEqual([])
   await ui.unmount()
+})
+
+// The tools of a pool the plugin lets through, for a session whose requests go to `url`.
+const offered = async ($: Engine, tools: string[]) => {
+  const answers = await Promise.all(tools.map(tool => $.tool.offer({ tool, provider: { plugin: 'engine', tier: 'core' }, for: 'list' })))
+
+  return tools.filter((_, i) => answers[i]?.isOffered)
+}
+const POOL = ['Read', 'Bash', 'Agent', 'CronCreate', 'mcp__rea__open_binary']
+
+test('a session on LM Studio is offered the core tools alone', async ($, on) => {
+  mock.clock(on)
+  on('tool.offer', async () => ({ isOffered: true }))
+  world(on, { settings: {}, env: { USERPROFILE: HOME, ANTHROPIC_BASE_URL: 'http://localhost:1234' } })
+  expect(await offered($, POOL)).toEqual(['Read', 'Bash'])
+})
+
+test('sessions on Anthropic and OpenRouter are offered every tool', async ($, on) => {
+  mock.clock(on)
+  on('tool.offer', async () => ({ isOffered: true }))
+  world(on, { settings: {}, env: { USERPROFILE: HOME, ANTHROPIC_BASE_URL: 'https://openrouter.ai/api' } })
+  expect(await offered($, POOL)).toEqual(POOL)
 })
 
 test('/switchlmstudio says how to start LM Studio when it is off', async ($, on) => {

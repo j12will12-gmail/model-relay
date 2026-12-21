@@ -31,8 +31,13 @@ const WINDOW_KEY = 'CLAUDE_CODE_MAX_CONTEXT_TOKENS'
 // Code gives up on a silent response after five. These let it wait thirty, the most it allows.
 const PATIENCE: Record<string, string> = { CLAUDE_STREAM_IDLE_TIMEOUT_MS: '1800000', API_FORCE_IDLE_TIMEOUT: '0' }
 
+// LM Studio refuses the form in which Claude Code loads tools on demand. Turned off, Claude Code
+// doesn't try it first and have every such request refused.
+const TOOL_SEARCH_KEY = 'ENABLE_TOOL_SEARCH'
+
 function withoutLmStudioKeys(env: Record<string, string>) {
   delete env[ATTRIBUTION_KEY]
+  delete env[TOOL_SEARCH_KEY]
   delete env[WINDOW_KEY]
   for (const key of Object.keys(PATIENCE)) {
     delete env[key]
@@ -167,6 +172,7 @@ export function withLmStudio(settings: Settings, model: string, window?: number)
   env.ANTHROPIC_AUTH_TOKEN = LMSTUDIO_TOKEN
   env.ANTHROPIC_API_KEY = ''
   env[ATTRIBUTION_KEY] = '0'
+  env[TOOL_SEARCH_KEY] = 'false'
   Object.assign(env, PATIENCE)
   if (size === undefined) {
     delete env[WINDOW_KEY]
