@@ -64,6 +64,13 @@ export function advice(m: LocalModel) {
   return parts.join(' ')
 }
 
+// The chat model LM Studio has loaded: with several, one trained for tool use comes first.
+export function loadedModel(models: LocalModel[]) {
+  const loaded = models.filter(m => m.type === 'llm' && (m.loaded_instances?.length ?? 0) > 0)
+
+  return loaded.find(m => m.capabilities?.trained_for_tool_use === true) ?? loaded[0]
+}
+
 // One of LM Studio's models as the menus show it.
 export function localHit(m: LocalModel): SearchHit {
   const name = m.display_name ?? m.key

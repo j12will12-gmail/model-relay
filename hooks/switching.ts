@@ -40,6 +40,10 @@ function withoutLmStudioKeys(env: Record<string, string>) {
 }
 
 const ANTHROPIC: SwitchChoice = { key: 'anthropic', label: 'Anthropic (Claude login)', detail: "Anthropic's Claude models on your Claude login" }
+// The built-in LM Studio choice: whichever model LM Studio has loaded when it is picked, so it
+// has no model id of its own.
+export const LMSTUDIO_KEY = 'lmstudio'
+const LMSTUDIO: SwitchChoice = { key: LMSTUDIO_KEY, label: 'LM Studio (local model)', detail: 'the model loaded in LM Studio on this computer', provider: 'lmstudio' }
 // The built-in OpenRouter choices; models the user adds join them. key: [model id, label, detail]
 export const BUILT_IN: Record<string, [string, string, string]> = {
   free: ['openrouter/free', 'OpenRouter free router', "OpenRouter's free router (a different free model each request)"],
@@ -76,14 +80,25 @@ export function stateFrom(settings: Settings, added: AddedModel[]): SwitchState 
   const env = settings.env ?? {}
   const mode = isOpenRouter(env) ? 'openrouter' : isLmStudio(env) ? 'lmstudio' : 'anthropic'
   const model = mode === 'anthropic' ? null : (env.ANTHROPIC_MODEL ?? null)
-  const choices: SwitchChoice[] = [
-    ANTHROPIC,
-    ...Object.entries(BUILT_IN).map(([key, [id, label, detail]]) => ({ key, model: id, label, detail })),
-    ...added.map(a => ({ key: a.provider ? localKey(a.model) : a.model, model: a.model, label: a.label, detail: a.detail, custom: true, provider: a.provider })),
-  ]
+  const theirs: SwitchChoice[] = added.map(a => ({
+    key: a.provider ? localKey(a.model) : a.model,
+    model: a.model,
+    label: a.label,
+    detail: a.detail,
+    custom: true,
+    provider: a.provider,
+  }))
   // The same id can be OpenRouter's and LM Studio's: only the one where sessions go is current.
   const provider = mode === 'lmstudio' ? mode : undefined
-  const choice = mode === 'anthropic' ? ANTHROPIC : choices.find(c => c.model !== undefined && c.model === model && c.provider === provider)
+  const builtIn: SwitchChoice[] = Object.entries(BUILT_IN).map(([key, [id, label, detail]]) => ({ key, model: id, label, detail }))
+  const listed = [...builtIn, ...theirs].find(c => c.model === model && c.provider === provider)
+  // While sessions go to a local model the user never added, LM Studio's own entry names it.
+  const local: SwitchChoice =
+    mode === 'lmstudio' && listed === undefined && model !== null
+      ? { ...LMSTUDIO, label: `LM Studio: ${model}`, detail: 'the model it had loaded when you switched' }
+      : LMSTUDIO
+  const choices: SwitchChoice[] = [ANTHROPIC, ...builtIn, local, ...theirs]
+  const choice = mode === 'anthropic' ? ANTHROPIC : (listed ?? (local === LMSTUDIO ? undefined : local))
   const where = mode === 'lmstudio' ? 'LM Studio on this computer' : 'OpenRouter'
   const summary =
     mode === 'anthropic'

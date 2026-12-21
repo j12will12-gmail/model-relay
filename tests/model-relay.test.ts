@@ -51,7 +51,7 @@ type World = {
   status?: number // OpenRouter's answer to the catalog request
   slow?: { clock: MockClock; ms: number } // OpenRouter answers only after this long
   env?: Record<string, string>
-  lmstudio?: 'off' | 'locked' // LM Studio's server isn't running, or asks for a token
+  lmstudio?: 'off' | 'locked' | 'idle' // LM Studio's server isn't running, asks for a token, or has no model loaded
   stored?: Record<string, unknown> // what the plugin's store holds from earlier sessions
 }
 
@@ -88,7 +88,8 @@ function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME
         throw new Error('connect ECONNREFUSED 127.0.0.1:1234')
       }
       const answer = lmstudio === 'locked' ? 401 : 200
-      return { value: { status: answer, ok: answer === 200, headers: {}, text: JSON.stringify({ models: LOCAL }) } }
+      const models = lmstudio === 'idle' ? LOCAL.map(m => ({ ...m, loaded_instances: [] })) : LOCAL
+      return { value: { status: answer, ok: answer === 200, headers: {}, text: JSON.stringify({ models }) } }
     }
     if (slow) {
       await slow.clock.sleep(slow.ms)
@@ -361,7 +362,7 @@ test('the slash commands switch, search, add and remove', KEY, async ($, on) => 
   const w = world(on, { settings: {} })
   await $.session.start(START)
   expect(w.commands).toEqual([
-    'switchback', 'switchopenrouter', 'switchfree', 'switchcoder', 'switchqwen', 'switchgpt', 'claudemode',
+    'switchback', 'switchopenrouter', 'switchfree', 'switchcoder', 'switchqwen', 'switchgpt', 'switchlmstudio', 'claudemode',
     'addmodel', 'findmodel', 'removemodel', 'switchmodel', 'lmstudio',
   ])
 
@@ -502,6 +503,54 @@ test('/lmstudio lists and switches, and moving on to OpenRouter clears what was 
     ANTHROPIC_DEFAULT_OPUS_MODEL: 'openrouter/free',
     CLAUDE_CODE_SUBAGENT_MODEL: 'openrouter/free',
   })
+})
+
+test('LM Studio is in the dropdown from the start: picking it switches to the model LM Studio has loaded', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {} })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const options = (await ui.find({ key: 'model' }))?.props.options as { value: string; label: string }[]
+  expect(options.map(o => o.label)).toContain('LM Studio (local model)')
+
+  await ui.select({ key: 'model', value: 'lmstudio' })
+  expect(w.read().env?.ANTHROPIC_BASE_URL).toBe('http://localhost:1234')
+  expect(w.read().env?.ANTHROPIC_MODEL).toBe('thinkingmachines/inkling-2-mini')
+  expect(w.read().env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('65536')
+  // Nothing was added to the list: LM Studio's own entry names the model.
+  expect((await ui.find({ key: 'model' }))?.props.value).toBe('lmstudio')
+  expect(w.status.at(-1)).toBe('Model: LM Studio: thinkingmachines/inkling-2-mini')
+  expect(await ui.find({ type: 'Text', text: /^Switched to LM Studio: thinkingmachines\/inkling-2-mini\. Start a new session to use it\. Keep LM Studio's server running\.$/ })).toBeDefined()
+  expect((await $.command.run(typed('claudemode')))?.text).toMatch(
+    /New sessions use LM Studio on this computer: the model it had loaded when you switched \(thinkingmachines\/inkling-2-mini\)/,
+  )
+  expect((await $.command.run(typed('switchlmstudio')))?.text).toMatch(/Already set to LM Studio: thinkingmachines\/inkling-2-mini/)
+
+  await ui.select({ key: 'model', value: 'anthropic' })
+  expect(w.read()).toEqual({})
+  expect((await ui.find({ key: 'model' }))?.props.options).toEqual(options)
+  await ui.unmount()
+})
+
+test('picking LM Studio with no model loaded lists its models and changes nothing', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {}, lmstudio: 'idle' })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.select({ key: 'model', value: 'lmstudio' })
+  expect(await ui.find({ type: 'Text', text: /^LM Studio has no model loaded\. Load one in LM Studio and pick LM Studio again/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Models in LM Studio on this computer/ })).toBeDefined()
+  expect(await ui.find({ key: 'add-0' })).toBeDefined()
+  expect(w.writes).toEqual([])
+  await ui.unmount()
+})
+
+test('/switchlmstudio says how to start LM Studio when it is off', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {}, lmstudio: 'off' })
+  await $.session.start(START)
+  expect((await $.command.run(typed('switchlmstudio')))?.text).toMatch(/^model-relay: LM Studio isn't answering|^LM Studio isn't answering/)
+  expect(w.writes).toEqual([])
 })
 
 test('with LM Studio off or locked it says what to do, and settings stay as they were', async ($, on) => {

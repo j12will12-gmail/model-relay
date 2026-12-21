@@ -4,9 +4,9 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AddedModel, Provider, SearchHit, SearchResult, SwitchChoice, SwitchState } from '../types'
 import { asText, canUseTools, catalogUrl, fromProvider, parseCatalog, plan, select, summary, wordsOf } from './catalog'
 import type { LocalModel } from './lmstudio'
-import { advice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
+import { advice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, loadedModel, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
 import type { Settings } from './switching'
-import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, parseSettings, stateFrom, withAnthropic, withLmStudio, withModel } from './switching'
+import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, LMSTUDIO_KEY, parseSettings, stateFrom, withAnthropic, withLmStudio, withModel } from './switching'
 
 const setting = atom({ plugin: 'model-relay', key: 'setting' } as const, null)
 const note = atom({ plugin: 'model-relay', key: 'note' } as const, '')
@@ -21,6 +21,7 @@ const COMMANDS: Record<string, { to: string; description: string }> = {
   switchcoder: { to: 'coder', description: 'Switch new sessions to Nemotron 3 Ultra, a free coding model' },
   switchqwen: { to: 'qwen', description: 'Switch new sessions to Qwen3 Coder (paid, billed to your OpenRouter key)' },
   switchgpt: { to: 'gpt', description: 'Switch new sessions to GPT-6.1 Terra, an OpenAI model (paid, through OpenRouter)' },
+  switchlmstudio: { to: LMSTUDIO_KEY, description: 'Switch new sessions to the model loaded in LM Studio on this computer' },
   claudemode: { to: 'status', description: 'Show which model new sessions will use' },
 }
 
@@ -198,6 +199,29 @@ async function switchToId($: EngineInterface, apiKey: string, id: string) {
   }
 
   return switchTo($, apiKey, model.id)
+}
+
+// The dropdown's LM Studio entry: new sessions use the model LM Studio has loaded. With none
+// loaded there is nothing to switch to, so its models are listed to choose from.
+async function switchToLoaded($: EngineInterface, apiKey: string) {
+  const models = await fetchLocal($).catch((err: unknown) => messageOf(err))
+  const loaded = typeof models === 'string' ? undefined : loadedModel(models)
+  if (typeof models !== 'string' && loaded) {
+    return switchTo($, apiKey, loaded.key, 'lmstudio', models)
+  }
+  let text = NO_LOCAL_MODELS
+  if (typeof models === 'string') {
+    text = models
+  } else {
+    const { title, hits, provider } = localModels(models)
+    if (hits.length > 0) {
+      text = 'LM Studio has no model loaded. Load one in LM Studio and pick LM Studio again, or add one of these and pick it.'
+      await update($, manage, () => ({ query: LMSTUDIO_LIST, title, hits, provider }))
+    }
+  }
+  await update($, note, () => text)
+
+  return text
 }
 
 const modelOf = (choice: SwitchChoice) => (choice.key === 'anthropic' ? null : (choice.model ?? null))
@@ -411,6 +435,9 @@ export const register: Register = (on, options) => {
         if (to === 'anthropic') {
           return switchTo($, apiKey, null)
         }
+        if (to === LMSTUDIO_KEY) {
+          return switchToLoaded($, apiKey)
+        }
 
         return switchTo($, apiKey, to === 'last' ? asLastModel(await $.store.get('lastModel')) : BUILT_IN[to]![0])
       }),
@@ -488,7 +515,7 @@ export const register: Register = (on, options) => {
       if (value === MANAGE) {
         act($, () => openManage($))
       } else if (choice && value !== state.current) {
-        act($, () => switchTo($, apiKey, modelOf(choice), choice.provider))
+        act($, () => (choice.key === LMSTUDIO_KEY ? switchToLoaded($, apiKey) : switchTo($, apiKey, modelOf(choice), choice.provider)))
       }
     }
 

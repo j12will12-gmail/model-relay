@@ -103,10 +103,11 @@ model.
   - Nemotron 3 Ultra, a free coding model (`nvidia/nemotron-3-ultra-550b-a55b:free`)
   - Qwen3 Coder, a paid model (`qwen/qwen3-coder`)
   - GPT-6.1 Terra, a paid OpenAI model (`openai/gpt-6.1-terra`)
+  - LM Studio (local model), whichever model [LM Studio](https://lmstudio.ai) has loaded on your own computer
   - any OpenRouter models, and local models from LM Studio, that you add
 - **A search box** for OpenRouter's catalog. Search by name, model id, type (such as `coding`), or a mix (such as `free coding`).
 - **A [ Show OpenAI models ] button** that lists OpenAI's current models, ready to add. See [OpenAI models through OpenRouter](#openai-models-through-openrouter).
-- **A [ Show LM Studio models ] button** that lists the models LM Studio has on your computer, ready to add. See [Local models in LM Studio](#local-models-in-lm-studio).
+- **A [ Show LM Studio models ] button** that lists every model LM Studio has on your computer, so you can add particular ones to the dropdown. See [Local models in LM Studio](#local-models-in-lm-studio).
 - **The active model in the status line**, for example `Model: Qwen3 Coder (paid)`.
 - **Slash commands** for everything in the dropdown.
 
@@ -206,8 +207,19 @@ Model-Relay never sees or stores your OpenAI key. Three things to know, from [Op
 
 ### Switch to a local model
 
-1. **Get LM Studio ready.** Install it from [lmstudio.ai](https://lmstudio.ai), download a model in it, and start its local server: turn the server on in LM Studio's **Developer** tab, or run `lms server start` in a terminal. Model-Relay looks for it at `http://localhost:1234`, LM Studio's default.
-2. **List its models.** In Claude Code, click **[ Add or remove models ]**, then **[ Show LM Studio models ]**:
+1. **Get LM Studio ready.** Install it from [lmstudio.ai](https://lmstudio.ai), download a model in it, **load the model**, and start its local server: turn the server on in LM Studio's **Developer** tab, or run `lms server start` in a terminal. Model-Relay looks for it at `http://localhost:1234`, LM Studio's default.
+2. **Pick LM Studio (local model) from the dropdown,** or type `/switchlmstudio`. New sessions use whichever model LM Studio has loaded. LM Studio's server must be running when you pick: Model-Relay asks it which model is loaded and how much context it has.
+3. **Start a new session.** The dropdown and the status line name the model, for example `Model: LM Studio: thinkingmachines/inkling-2-mini`. Keep LM Studio's server running while you use it.
+
+If LM Studio has several models loaded, one trained for tool use is chosen first. If it has none loaded, nothing is switched: Model-Relay lists LM Studio's models instead, so you can load one in LM Studio and pick again, or add one to the dropdown as described next.
+
+To go back to Claude, pick **Anthropic (Claude login)** from the dropdown or type `/switchback`, then start a new session.
+
+### Put a particular local model in the dropdown
+
+The **LM Studio (local model)** entry follows whatever LM Studio has loaded. To keep a specific model in the dropdown under its own name:
+
+1. Click **[ Add or remove models ]**, then **[ Show LM Studio models ]**:
 
    ```
    Models in LM Studio on this computer:
@@ -216,19 +228,16 @@ Model-Relay never sees or stores your OpenAI key. Three things to know, from [Op
    [ Add ]  Gemma 3n E4B (local)  google/gemma-3n-e4b  not loaded, up to 32,768 context, not trained for tool use
    ```
 
-3. **Press [ Add ]** next to the model you want, then pick it from the dropdown. LM Studio's server must be running when you pick: Model-Relay asks it for the model's context length.
-4. **Start a new session.** The status line shows the model, for example `Model: Inkling 2 Mini (local)`. Keep LM Studio's server running while you use it.
+2. **Press [ Add ]** next to the model you want, then pick it from the dropdown.
 
-Or do it in one step with a slash command: `/lmstudio` lists the models, and `/lmstudio qwen/qwen3-vl-4b` adds that model to the dropdown and switches to it.
-
-To go back to Claude, pick **Anthropic (Claude login)** from the dropdown or type `/switchback`, then start a new session.
+Or use a slash command: `/lmstudio` lists the models, and `/lmstudio qwen/qwen3-vl-4b` adds that model to the dropdown and switches to it.
 
 ### Choosing a local model that works
 
 Claude Code asks a lot of a model, and many local models aren't up to it. Three things matter:
 
 - **Tool use.** Claude Code works through tools (reading files, running commands). Models trained for tool use are listed first; the rest are marked "not trained for tool use" and will usually fail to do anything.
-- **Context length.** Claude Code's own instructions take up a lot of room. LM Studio recommends loading the model with more than about 25,000 tokens of context; set the context length when you load the model in LM Studio. A loaded model with less is marked "too little context for Claude Code". When you switch, Model-Relay tells Claude Code the context length the model is loaded with, so Claude Code sums up a long conversation before it overflows. If you reload the model with a different context length, pick it again (or run `/lmstudio` with its id) so Claude Code learns the new size. For a model that isn't loaded, Model-Relay can only pass on the most the model supports, so load it first.
+- **Context length.** Claude Code's own instructions take up a lot of room. LM Studio recommends loading the model with more than about 25,000 tokens of context; set the context length when you load the model in LM Studio. A loaded model with less is marked "too little context for Claude Code". When you switch, Model-Relay tells Claude Code the context length the model is loaded with, so Claude Code sums up a long conversation before it overflows. If you reload the model with a different context length, or load a different model, run `/switchlmstudio` (or pick the model again) so Claude Code learns the new size. For a model that isn't loaded, Model-Relay can only pass on the most the model supports, so load it first.
 - **Speed.** Claude Code sends several thousand tokens of instructions before your first word, and a local model has to read them all. On a modest machine the first answer of a session can take minutes, with nothing on screen meanwhile. Model-Relay sets Claude Code to wait up to 30 minutes for it instead of the usual 5. A model that isn't loaded is also loaded by LM Studio on the first request.
 
 Embedding models are left out of the list, because they can't hold a conversation.
@@ -249,6 +258,7 @@ Embedding models are left out of the list, because they can't hold a conversatio
 | `/switchqwen` | New sessions use Qwen3 Coder (paid) |
 | `/switchgpt` | New sessions use GPT-6.1 Terra, an OpenAI model (paid) |
 | `/switchmodel <id>` | New sessions use any OpenRouter model by its id (checked with OpenRouter first) |
+| `/switchlmstudio` | New sessions use the model LM Studio has loaded on this computer |
 | `/lmstudio` | List the models in LM Studio on this computer |
 | `/lmstudio <id>` | New sessions use that LM Studio model, which is also added to the dropdown |
 | `/findmodel <words>` | Search OpenRouter by type or name, such as `/findmodel coding` |
@@ -259,7 +269,7 @@ Embedding models are left out of the list, because they can't hold a conversatio
 ## Examples
 
 1. **Try a free coding model.** Click **[ Add or remove models ]**, type `free coding`, press Enter, then press **[ Add ]** next to a model. Pick it from the dropdown and start a new session.
-2. **Run on a local model.** Start LM Studio's server, type `/lmstudio` to see its models, then `/lmstudio` followed by a model's id. Start a new session.
+2. **Run on a local model.** Load a model in LM Studio and start its server, pick **LM Studio (local model)** from the dropdown, then start a new session.
 3. **Go back to Claude.** Pick "Anthropic (Claude login)" from the dropdown, or type `/switchback`, then start a new session.
 4. **Check what new sessions will use.** Type `/claudemode`, or look at the status line.
 
@@ -313,10 +323,11 @@ Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `
 
 ## Version history
 
-- **1.2.0** (December 21, 2026): added local models in LM Studio. A
-  **[ Show LM Studio models ]** button and the `/lmstudio` command list the
-  models LM Studio has on your computer; add one and new sessions run on
-  it, with no key and nothing leaving your computer. Claude Code is told
+- **1.2.0** (December 21, 2026): added local models in LM Studio. Pick
+  **LM Studio (local model)** from the dropdown and new sessions run on
+  the model LM Studio has loaded, with no key and nothing leaving your
+  computer. A **[ Show LM Studio models ]** button and the `/lmstudio`
+  command list its other models, to add by name. Claude Code is told
   the model's context length, so long conversations are summed up in time,
   and waits up to 30 minutes for a slow model's answer instead of 5.
 - **1.1.0** (November 10, 2026): added OpenAI models. GPT-6.1 Terra is in the
