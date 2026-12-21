@@ -32,7 +32,7 @@ Switch back to Anthropic (`/switchback`) to stop sending new sessions to OpenRou
 ## What Model-Relay stores on your computer
 
 - **Your OpenRouter API key**: in Claude Code's secure storage, which Claude Code manages. While new sessions use OpenRouter, the key is also in the `env` block of your Claude Code `settings.json`, because that's where Claude Code reads it. Switching back to Anthropic removes it from `settings.json`.
-- **The models you added (OpenRouter's and LM Studio's) and the OpenRouter model you used last**: in the plugin's own storage, which Claude Code keeps on your computer.
+- **The models you added (OpenRouter's and LM Studio's), the OpenRouter model you used last, and whether LM Studio's token counts ran double**: in the plugin's own storage, which Claude Code keeps on your computer.
 
 Model-Relay doesn't read your conversations, Claude's memory, or your files, except Claude Code's `settings.json`.
 

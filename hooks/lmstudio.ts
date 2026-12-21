@@ -6,8 +6,9 @@ import type { SearchHit, SearchResult } from '../types'
 // Code talks to it directly and sessions stay on this computer.
 export const LMSTUDIO_BASE_URL = 'http://localhost:1234'
 export const LMSTUDIO_MODELS_URL = `${LMSTUDIO_BASE_URL}/api/v1/models`
-// LM Studio's advice for Claude Code: its instructions and tools need more context than this.
-const MIN_CONTEXT = 25000
+// Claude Code's instructions and tools take about 13,000 tokens. With less context than this, too
+// little is left to work in and it keeps summing up the conversation.
+const MIN_CONTEXT = 40000
 
 // The tools a session on LM Studio is offered. LM Studio can't load tools on demand, so every tool
 // offered goes with every request: a few MCP servers' worth is more than a local model's whole
@@ -16,6 +17,24 @@ const MIN_CONTEXT = 25000
 export const LOCAL_TOOLS = new Set([
   'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep', 'Bash', 'PowerShell', 'TaskStop', 'WebFetch', 'Skill', 'AskUserQuestion', 'ExitPlanMode',
 ])
+
+// Whether a response's cached part is counted twice: `input_tokens` should leave out what the cache
+// served, but LM Studio's includes it, and Claude Code adds the two. undefined when nothing was
+// cached, which says nothing either way.
+export const countsTwice = (usage: { input_tokens: number; cache_read_input_tokens: number }) =>
+  usage.cache_read_input_tokens === 0 ? undefined : usage.cache_read_input_tokens <= usage.input_tokens
+
+// Claude Code sums up a conversation once its count comes within this many tokens of the window.
+const MARGIN = 33000
+
+// The window to have Claude Code assume so that it sums up a conversation at the right moment for a
+// model with `size` tokens of context. A small context gets a smaller margin than Claude Code's own,
+// which would leave no room to work in; a count that runs double gets a window to match.
+export function assumedWindow(size: number, isDouble: boolean) {
+  const sumUpAt = Math.max(size - MARGIN, Math.floor(size * 0.6))
+
+  return sumUpAt * (isDouble ? 2 : 1) + MARGIN
+}
 
 export const NO_LOCAL_MODELS = 'LM Studio has no chat models downloaded. Download one in LM Studio, then try again.'
 

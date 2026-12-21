@@ -486,7 +486,7 @@ test('/lmstudio lists and switches, and moving on to OpenRouter clears what was 
 
   // The id matches whatever its capitals, and the model joins the dropdown under its name.
   expect((await $.command.run(typed('lmstudio', 'Qwen/Qwen3-VL-4B')))?.text).toMatch(
-    /Switched to Qwen3 VL 4B \(local\)\. Start a new session to use it\. Don't carry on in this one: .* Keep LM Studio's server running\. It isn't loaded: .* more than 25,000 tokens of context, then pick it again/,
+    /Switched to Qwen3 VL 4B \(local\)\. Start a new session to use it\. Don't carry on in this one: .* Keep LM Studio's server running\. It isn't loaded: .* more than 40,000 tokens of context, then pick it again/,
   )
   expect(w.read().env?.ANTHROPIC_MODEL).toBe('qwen/qwen3-vl-4b')
   expect(w.read().env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('262144')
@@ -566,6 +566,68 @@ test('sessions on Anthropic and OpenRouter are offered every tool', async ($, on
   on('tool.offer', async () => ({ isOffered: true }))
   world(on, { settings: {}, env: { USERPROFILE: HOME, ANTHROPIC_BASE_URL: 'https://openrouter.ai/api' } })
   expect(await offered($, POOL)).toEqual(POOL)
+})
+
+// A session on LM Studio with 65,536 tokens of context; `sent` collects the windows Claude Code is given.
+const LOCAL_ENV = { ANTHROPIC_BASE_URL: 'http://localhost:1234', CLAUDE_CODE_MAX_CONTEXT_TOKENS: '65536' }
+const windows = (on: On) => {
+  const sent: (string | undefined)[] = []
+  on('env.set', async (_$, e) => {
+    sent.push(`${e.name}=${e.value}`)
+    return { value: {} }
+  })
+
+  return sent
+}
+// Has every model request answered with these token counts.
+const counting = (on: On, input_tokens: number, cache_read_input_tokens: number) =>
+  on('turn.step', async function* (_$, e) {
+    const usage = { input_tokens, cache_read_input_tokens, cache_creation_input_tokens: 0, output_tokens: 5, model: e.model }
+
+    return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn' as const, usage }
+  })
+// Runs one model request.
+async function step($: Engine) {
+  const pieces = $.turn.step({ turnId: 't', index: 0, model: 'local', messageCount: 1 })[Symbol.asyncIterator]()
+  let piece = await pieces.next()
+  while (!piece.done) {
+    piece = await pieces.next()
+  }
+
+  return piece.value
+}
+
+test('on LM Studio the window makes up for tokens counted twice, from before the first request', async ($, on) => {
+  mock.clock(on)
+  const sent = windows(on)
+  counting(on, 16145, 15896)
+  world(on, { settings: { env: LOCAL_ENV }, env: { USERPROFILE: HOME, ...LOCAL_ENV } })
+  await $.session.start(START)
+  // Claude Code sums up 33,000 short of the window: at 78,642 counted, 39,321 real.
+  expect(sent).toEqual(['CLAUDE_CODE_MAX_CONTEXT_TOKENS=111642'])
+  expect((await step($)).answer).toBe('ok')
+  expect(sent.at(-1)).toBe('CLAUDE_CODE_MAX_CONTEXT_TOKENS=111642')
+})
+
+test('should LM Studio count right, the window follows, and the next session starts with it', async ($, on) => {
+  mock.clock(on)
+  const sent = windows(on)
+  counting(on, 249, 15896)
+  world(on, { settings: { env: LOCAL_ENV }, env: { USERPROFILE: HOME, ...LOCAL_ENV } })
+  await step($)
+  expect(sent).toEqual(['CLAUDE_CODE_MAX_CONTEXT_TOKENS=72321'])
+  await $.session.start(START)
+  expect(sent).toEqual(['CLAUDE_CODE_MAX_CONTEXT_TOKENS=72321', 'CLAUDE_CODE_MAX_CONTEXT_TOKENS=72321'])
+})
+
+test('sessions elsewhere keep their window', async ($, on) => {
+  mock.clock(on)
+  const sent = windows(on)
+  counting(on, 16145, 15896)
+  world(on, { settings: { env: LOCAL_ENV }, env: { USERPROFILE: HOME } }) // switched, but this session began before
+  await $.session.start(START)
+  await step($)
+  expect(sent).toEqual([])
 })
 
 test('/switchlmstudio says how to start LM Studio when it is off', async ($, on) => {

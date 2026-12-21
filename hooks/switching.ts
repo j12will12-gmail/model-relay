@@ -35,6 +35,14 @@ const PATIENCE: Record<string, string> = { CLAUDE_STREAM_IDLE_TIMEOUT_MS: '18000
 // doesn't try it first and have every such request refused.
 const TOOL_SEARCH_KEY = 'ENABLE_TOOL_SEARCH'
 
+// The context of the local model new sessions use, as the switch wrote it; undefined when none is set.
+export function windowIn(settings: Settings) {
+  const env = settings.env ?? {}
+  const size = Number(env[WINDOW_KEY])
+
+  return isLmStudio(env) && size > 0 ? size : undefined
+}
+
 function withoutLmStudioKeys(env: Record<string, string>) {
   delete env[ATTRIBUTION_KEY]
   delete env[TOOL_SEARCH_KEY]

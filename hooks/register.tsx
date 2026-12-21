@@ -4,9 +4,9 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AddedModel, Provider, SearchHit, SearchResult, SwitchChoice, SwitchState } from '../types'
 import { asText, canUseTools, catalogUrl, fromProvider, parseCatalog, plan, select, summary, wordsOf } from './catalog'
 import type { LocalModel } from './lmstudio'
-import { advice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, loadedModel, LOCAL_TOOLS, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
+import { advice, assumedWindow, countsTwice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, loadedModel, LOCAL_TOOLS, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
 import type { Settings } from './switching'
-import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, LMSTUDIO_KEY, parseSettings, stateFrom, withAnthropic, withLmStudio, withModel } from './switching'
+import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, LMSTUDIO_KEY, parseSettings, stateFrom, windowIn, withAnthropic, withLmStudio, withModel } from './switching'
 
 const setting = atom({ plugin: 'model-relay', key: 'setting' } as const, null)
 const note = atom({ plugin: 'model-relay', key: 'note' } as const, '')
@@ -408,11 +408,29 @@ const commandFailed = (_$: unknown, _e: unknown, next: { error: { kind: 'throw' 
       : `model-relay couldn't finish that command: ${next.error.message ?? 'unknown error'}`,
 })
 
+// In a session on LM Studio, has Claude Code sum up the conversation when the model's context calls
+// for it. Left alone it counts most of each prompt twice and does so at half the context, and a
+// local model needs many minutes for that. settings.json holds the model's real size, so a session
+// without this plugin errs on the safe side. Answers whether this session is on LM Studio.
+async function setWindow($: EngineInterface, isDouble: boolean) {
+  if ((await $.env.get('ANTHROPIC_BASE_URL')) !== LMSTUDIO_BASE_URL) {
+    return false
+  }
+  const size = windowIn(await readSettings($))
+  if (size !== undefined) {
+    await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', String(assumedWindow(size, isDouble)))
+  }
+
+  return true
+}
+
 export const register: Register = (on, options) => {
   const option = options.openrouter_api_key
   const apiKey = typeof option === 'string' ? option.trim() : ''
 
   on('session.start', async ($, e, next) => {
+    // Before the first request, which fixes the window; double unless LM Studio last counted right.
+    await $.store.get('countsTwice').then(last => setWindow($, last !== false)).catch(() => undefined)
     for (const [name, { description }] of Object.entries(COMMANDS)) {
       await $.command.register({ name, description })
     }
@@ -509,6 +527,18 @@ export const register: Register = (on, options) => {
     }
 
     return next(e)
+  })
+
+  // Each response shows whether LM Studio's count runs double (see setWindow); that is remembered for
+  // the next session. Whatever goes wrong here, the response stands.
+  on('turn.step', async function* ($, e, next) {
+    const response = yield* next(e)
+    const isDouble = response.usage && !e.agentId ? countsTwice(response.usage) : undefined
+    if (isDouble !== undefined && (await setWindow($, isDouble).catch(() => false))) {
+      await $.store.set('countsTwice', isDouble).catch(() => undefined)
+    }
+
+    return response
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
