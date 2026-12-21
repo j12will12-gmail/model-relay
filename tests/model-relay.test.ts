@@ -444,6 +444,8 @@ test("LM Studio's chat models are listed, added and switched to with no key, and
       ANTHROPIC_AUTH_TOKEN: 'lmstudio',
       ANTHROPIC_API_KEY: '',
       CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
+      CLAUDE_STREAM_IDLE_TIMEOUT_MS: '1800000', // a slow local model gets 30 minutes of silence, not 5
+      API_FORCE_IDLE_TIMEOUT: '0',
       CLAUDE_CODE_MAX_CONTEXT_TOKENS: '65536', // what it is loaded with, not the most it can hold
       ANTHROPIC_MODEL: 'thinkingmachines/inkling-2-mini',
       ANTHROPIC_DEFAULT_HAIKU_MODEL: 'thinkingmachines/inkling-2-mini',

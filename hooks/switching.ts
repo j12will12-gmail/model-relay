@@ -27,9 +27,16 @@ const ATTRIBUTION_KEY = 'CLAUDE_CODE_ATTRIBUTION_HEADER'
 // Without it Claude Code assumes a window far larger than a local model has.
 const WINDOW_KEY = 'CLAUDE_CODE_MAX_CONTEXT_TOKENS'
 
+// A local model can be silent for minutes while it reads Claude Code's instructions, and Claude
+// Code gives up on a silent response after five. These let it wait thirty, the most it allows.
+const PATIENCE: Record<string, string> = { CLAUDE_STREAM_IDLE_TIMEOUT_MS: '1800000', API_FORCE_IDLE_TIMEOUT: '0' }
+
 function withoutLmStudioKeys(env: Record<string, string>) {
   delete env[ATTRIBUTION_KEY]
   delete env[WINDOW_KEY]
+  for (const key of Object.keys(PATIENCE)) {
+    delete env[key]
+  }
 }
 
 const ANTHROPIC: SwitchChoice = { key: 'anthropic', label: 'Anthropic (Claude login)', detail: "Anthropic's Claude models on your Claude login" }
@@ -145,6 +152,7 @@ export function withLmStudio(settings: Settings, model: string, window?: number)
   env.ANTHROPIC_AUTH_TOKEN = LMSTUDIO_TOKEN
   env.ANTHROPIC_API_KEY = ''
   env[ATTRIBUTION_KEY] = '0'
+  Object.assign(env, PATIENCE)
   if (size === undefined) {
     delete env[WINDOW_KEY]
   } else {
