@@ -1,8 +1,8 @@
 # Model-Relay
 
-**Switch Claude Code between Anthropic's Claude models, OpenRouter models and local models from Hugging Face in LM Studio from a dropdown, right above the prompt.**
+**Switch Claude Code between Anthropic's Claude models, OpenRouter models and local models from Hugging Face in LM Studio, or even OpenAI models from a dropdown, right above the prompt.**
 
-Version 1.2.1 · MIT license · A Claude Code plugin by James Willis
+Version 1.2.2 · MIT license · A Claude Code plugin by James Willis
 
 Model-Relay lets you choose which model your **new** Claude Code sessions use: Anthropic's Claude models on your normal Claude login, or any model on [OpenRouter](https://openrouter.ai), free or paid. Search OpenRouter's catalog by name, model id or type (such as "coding"), add the models you like to the dropdown, and always see which one is active in the status line. It can also run your sessions on your own computer: it finds models on [Hugging Face](https://huggingface.co), checks that your computer can run them, and has [LM Studio](https://lmstudio.ai) download and run them, with no key.
 
@@ -532,6 +532,8 @@ Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `
 
 ## Version history
 
+- **1.2.2** (December 22, 2026): the README's opening line now mentions OpenAI
+  models. Nothing in the plugin itself changed.
 - **1.2.1** (December 22, 2026): the README now explains installing LM Studio
   step by step, starting its server and checking that it runs, and what to do
   after restarting your computer. Three of the plugin's messages said to pick
