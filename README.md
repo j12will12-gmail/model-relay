@@ -391,7 +391,7 @@ This section covers models you already have in LM Studio, and what to expect fro
 2. **Pick LM Studio (local model) from the dropdown,** or type `/switchlmstudio`. New sessions use whichever model LM Studio has loaded.
 3. **Start a new session.** The dropdown and the status line name the model, for example `Model: LM Studio: thinkingmachines/inkling-2-mini`. Keep LM Studio's server running while you use it, and see [Each time you use a local model](#each-time-you-use-a-local-model) for what to do after a restart.
 
-If LM Studio has several models loaded, one trained for tool use is chosen first. If it has none loaded, nothing is switched: Model-Relay lists LM Studio's models instead, so you can load one in LM Studio and pick again, or add one to the dropdown as described next.
+If LM Studio has several models loaded, one trained for tool use is chosen first. If it has none loaded, nothing is switched: Model-Relay lists LM Studio's models instead, so you can load one in LM Studio and run `/switchlmstudio`, or add one to the dropdown as described next.
 
 To go back to Claude, pick **Anthropic (Claude login)** from the dropdown or type `/switchback`, then start a new session.
 
@@ -534,7 +534,9 @@ Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `
 
 - **1.2.1** (December 22, 2026): the README now explains installing LM Studio
   step by step, starting its server and checking that it runs, and what to do
-  after restarting your computer. Nothing in the plugin itself changed.
+  after restarting your computer. Three of the plugin's messages said to pick
+  a model again, which does nothing when it is already selected; they now say
+  to run `/switchlmstudio`.
 - **1.2.0** (December 22, 2026): added local models. **+ Add or Remove
   Hugging Face Models** searches Hugging Face, shows which models your
   computer can run, and has LM Studio download them. For a model you

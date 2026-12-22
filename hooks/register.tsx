@@ -209,7 +209,7 @@ async function switchToLoaded($: EngineInterface, apiKey: string) {
   } else {
     const { title, hits, provider } = localModels(models)
     if (hits.length > 0) {
-      text = 'LM Studio has no model loaded. Load one in LM Studio and pick LM Studio again, or add one of these and pick it.'
+      text = 'LM Studio has no model loaded. Load one in LM Studio and run /switchlmstudio, or add one of these and pick it.'
       await update($, manage, () => ({ query: LMSTUDIO_LIST, title, hits, provider }))
     }
   }

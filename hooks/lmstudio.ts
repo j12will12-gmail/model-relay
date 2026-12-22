@@ -82,9 +82,9 @@ export function advice(m: LocalModel) {
   const loaded = m.loaded_instances?.[0]?.config?.context_length
   const parts: string[] = []
   if (loaded === undefined) {
-    parts.push(`It isn't loaded: load it in LM Studio with more than ${withCommas(MIN_CONTEXT)} tokens of context, then pick it again.`)
+    parts.push(`It isn't loaded: load it in LM Studio with more than ${withCommas(MIN_CONTEXT)} tokens of context, then run /switchlmstudio.`)
   } else if (loaded < MIN_CONTEXT) {
-    parts.push(`It is loaded with ${withCommas(loaded)} tokens of context, and Claude Code needs more than ${withCommas(MIN_CONTEXT)}. Reload it in LM Studio with more, then pick it again.`)
+    parts.push(`It is loaded with ${withCommas(loaded)} tokens of context, and Claude Code needs more than ${withCommas(MIN_CONTEXT)}. Reload it in LM Studio with more, then run /switchlmstudio.`)
   }
   if (m.capabilities?.trained_for_tool_use !== true) {
     parts.push("LM Studio doesn't list it as trained for tool use, so Claude Code may not work well with it.")

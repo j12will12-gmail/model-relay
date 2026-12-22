@@ -563,7 +563,7 @@ test('picking LM Studio with no model loaded lists its models and changes nothin
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.select({ key: 'model', value: 'lmstudio' })
-  expect(await ui.find({ type: 'Text', text: /^LM Studio has no model loaded\. Load one in LM Studio and pick LM Studio again/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^LM Studio has no model loaded\. Load one in LM Studio and run \/switchlmstudio/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Models in LM Studio on this computer/ })).toBeDefined()
   expect(await ui.find({ key: 'add-0' })).toBeDefined()
   expect(w.writes).toEqual([])
@@ -813,4 +813,16 @@ test('a model LM Studio refuses to load is not switched to, and it says why', as
   expect(w.sent.map(s => s.body.context_length)).toEqual([65536, 40960])
   expect(w.writes).toEqual([])
   await ui.unmount()
+})
+
+test('after a model is reloaded with more context, /switchlmstudio passes on the new size', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {} })
+  await $.session.start(START)
+  await $.command.run(typed('switchlmstudio'))
+  const env = w.read().env!
+  w.files.set(SETTINGS, JSON.stringify({ env: { ...env, CLAUDE_CODE_MAX_CONTEXT_TOKENS: '8192' } })) // as it was before the reload
+  expect((await $.command.run(typed('switchlmstudio')))?.text).toMatch(/^(model-relay: )?Switched to /)
+  expect(w.read().env).toEqual(env)
+  expect(env.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('65536')
 })
