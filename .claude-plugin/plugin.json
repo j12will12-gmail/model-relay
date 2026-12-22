@@ -1,7 +1,7 @@
 {
   "name": "model-relay",
   "displayName": "Model-Relay",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Switch Claude Code between Anthropic's models, OpenRouter models (OpenAI's included) and local models in LM Studio from a dropdown above the prompt, search OpenRouter's catalog by name, id or type (such as coding), add Hugging Face models your computer can run, and see which model new sessions will use.",
   "author": {
     "name": "James Willis",
