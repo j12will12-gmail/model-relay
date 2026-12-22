@@ -2,7 +2,7 @@
 
 **Switch Claude Code between Anthropic's Claude models, OpenRouter models and local models from Hugging Face in LM Studio, or even OpenAI models from a dropdown, right above the prompt.**
 
-Version 1.2.2 · MIT license · A Claude Code plugin by James Willis
+Version 1.2.3 · MIT license · A Claude Code plugin by James Willis
 
 Model-Relay lets you choose which model your **new** Claude Code sessions use: Anthropic's Claude models on your normal Claude login, or any model on [OpenRouter](https://openrouter.ai), free or paid. Search OpenRouter's catalog by name, model id or type (such as "coding"), add the models you like to the dropdown, and always see which one is active in the status line. It can also run your sessions on your own computer: it finds models on [Hugging Face](https://huggingface.co), checks that your computer can run them, and has [LM Studio](https://lmstudio.ai) download and run them, with no key.
 
@@ -87,6 +87,7 @@ model.
 - [Requirements](#requirements)
 - [Using Model-Relay](#using-model-relay)
 - [OpenAI models through OpenRouter](#openai-models-through-openrouter)
+  - [Add or remove OpenAI models](#add-or-remove-openai-models)
 - [Local models from Hugging Face](#local-models-from-hugging-face)
 - [Local models in LM Studio](#local-models-in-lm-studio)
 - [Slash commands](#slash-commands)
@@ -176,34 +177,66 @@ Model-Relay reaches OpenAI's models through OpenRouter. Claude Code can't call O
 2. **Make sure you can pay for the model.** At the time of writing none of OpenAI's models is free on OpenRouter. Either add credits at [openrouter.ai/settings/credits](https://openrouter.ai/settings/credits), or [pay with your own OpenAI API key](#pay-with-your-own-openai-api-key).
 3. **Choose the model.**
    - **GPT-6.1 Terra** is in the dropdown from the start: pick **GPT-6.1 Terra (OpenAI, paid)**, or type `/switchgpt`.
-   - **For any other OpenAI model,** click **[ Add or remove models ]**, then **[ Show OpenAI models ]**. Press **[ Add ]** next to the one you want, then pick it from the dropdown.
+   - **For any other OpenAI model,** [add it to the dropdown](#add-or-remove-openai-models) first, then pick it there.
    - **If you know the model's id,** `/switchmodel openai/gpt-6-luna` switches to it in one step.
 4. **Start a new session.** The status line shows the model, for example `Model: GPT-6.1 Terra (OpenAI, paid)`.
 
-**[ Show OpenAI models ]** lists OpenAI's models that can use tools, newest first, with prices:
-
-```
-OpenAI's models on OpenRouter, newest first:
-[ Add ]  OpenAI: GPT-6.1 Terra (paid)  openai/gpt-6.1-terra  $1.00 in / $5.00 out per million tokens
-[ Add ]  OpenAI: GPT-6 Luna (paid)  openai/gpt-6-luna  $0.10 in / $0.50 out per million tokens
-```
-
-The `:batch` variants are left out so each model is listed once; add one by its id if you want it. To see more than the newest ten, search for a name instead, such as `gpt-5`.
-
 To go back to Claude, pick **Anthropic (Claude login)** from the dropdown or type `/switchback`, then start a new session.
+
+### Add or remove OpenAI models
+
+GPT-6.1 Terra is in the dropdown from the start. You can add OpenAI's other models beside it, and take them off again. Adding a model costs nothing: you pay only when a session uses it.
+
+**The keys you need:**
+
+| Key | Do you need it? | What it's for |
+| --- | --- | --- |
+| **OpenRouter API key** | Yes, always, to use an OpenAI model | It's what Claude Code signs in with. [Quick start](#quick-start) steps 1 and 3 set it up. |
+| **OpenAI API key** | Only to be billed by OpenAI instead of OpenRouter | You give it to OpenRouter, not to Model-Relay. See [Pay with your own OpenAI API key](#pay-with-your-own-openai-api-key). |
+
+Without an OpenAI key, OpenAI's models spend your OpenRouter credits. You can add and remove models without either key.
+
+**To add one:**
+
+1. Click **[ Add or remove models ]** next to the dropdown. In a terminal, press **Ctrl+X**, then **Tab**, to reach it.
+2. Press **[ Show OpenAI models ]**. OpenAI's ten newest models that work with Claude Code are listed with their prices, for example:
+
+   ```
+   OpenAI's models on OpenRouter, newest first:
+   [ Add ]  OpenAI: GPT-6.3 Astra (paid)  openai/gpt-6.3-astra  $8.00 in / $40.00 out per million tokens
+   [ Add ]  OpenAI: GPT-6.2 Sol (paid)  openai/gpt-6.2-sol  $2.00 in / $10.00 out per million tokens
+   ```
+
+3. Press **[ Add ]** next to the model you want. The panel closes and the model is in the dropdown.
+4. To use it, pick it from the dropdown and start a new session. Adding a model doesn't switch to it.
+
+**If the model you want isn't listed,** type its name in the search box instead, such as `gpt-5`, and press **Enter**. If you know its id, `/addmodel openai/gpt-6.2-sol` adds it straight away. The list leaves out the `:batch` variants so that each model appears once; you can still add one by its id.
+
+**To remove one:**
+
+1. **If new sessions use that model, switch to another one first.** Removing a model only takes it off the dropdown: new sessions would keep using it, and keep costing you.
+2. Click **[ Add or remove models ]**.
+3. Find the model under **Models you added** and press **[ Remove ]**.
+4. Press **[ Done ]** to close the panel.
+
+Or type `/removemodel` with its id, such as `/removemodel openai/gpt-6.2-sol`.
+
+Nothing is deleted from your OpenRouter or OpenAI account, and you can add the model again at any time. GPT-6.1 Terra is built in, so it can't be removed.
 
 ### Pay with your own OpenAI API key
 
 By default OpenAI models spend your OpenRouter credits. To bill your OpenAI account instead, give your OpenAI key to OpenRouter:
 
-1. Create a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
-2. Open [openrouter.ai/settings/integrations](https://openrouter.ai/settings/integrations), find OpenAI, and add the key there.
-3. Keep using Model-Relay as before. OpenRouter now tries your key first for OpenAI models.
+1. **Get an OpenAI API key.** Sign in at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), create a new secret key, and copy it straight away, because OpenAI shows it only once. Your OpenAI API account needs billing set up. A ChatGPT subscription doesn't cover API use; it's billed separately.
+2. **Give the key to OpenRouter.** Open [openrouter.ai/settings/integrations](https://openrouter.ai/settings/integrations), find **OpenAI**, and add the key there. Don't paste it into Model-Relay or Claude Code: `claude plugin configure` is for your OpenRouter key.
+3. **Keep using Model-Relay as before.** OpenRouter now tries your key first for OpenAI models.
+
+If the key ever leaks, delete it on the same OpenAI page and create another.
 
 Model-Relay never sees or stores your OpenAI key. Three things to know, from [OpenRouter's own page on this](https://openrouter.ai/docs/guides/overview/auth/byok):
 
 - OpenRouter charges a fee for requests made on your own key: 5% of what the model would normally cost on OpenRouter, taken from your OpenRouter credits. Its page describes a monthly allowance before the fee applies; check there for the current terms.
-- If your OpenAI key fails or hits a rate limit, OpenRouter falls back to its own capacity by default and spends your OpenRouter credits. To stop that, set the key's **Shared capacity fallback** to "Never use shared capacity".
+- If your OpenAI key fails or hits a rate limit, OpenRouter falls back to its own capacity by default and spends your OpenRouter credits. To stop that, set the key's **Shared capacity fallback** to "Never use shared capacity for any model on this provider".
 - You still need your OpenRouter key: it is what Claude Code signs in with.
 
 ## Local models from Hugging Face
@@ -532,6 +565,8 @@ Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `
 
 ## Version history
 
+- **1.2.3** (December 22, 2026): the README now explains how to add and remove
+  OpenAI models, which API keys they need, and how to get an OpenAI key. Nothing in the plugin itself changed.
 - **1.2.2** (December 22, 2026): the README's opening line now mentions OpenAI
   models. Nothing in the plugin itself changed.
 - **1.2.1** (December 22, 2026): the README now explains installing LM Studio
