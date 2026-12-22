@@ -9,6 +9,8 @@ export const LMSTUDIO_MODELS_URL = `${LMSTUDIO_BASE_URL}/api/v1/models`
 // Claude Code's instructions and tools take about 13,000 tokens. With less context than this, too
 // little is left to work in and it keeps summing up the conversation.
 const MIN_CONTEXT = 40000
+// What a model Model-Relay loads is given: the roomier one, or the smallest that will do.
+export const LOAD_CONTEXTS = [65536, 40960]
 
 // The tools a session on LM Studio is offered. LM Studio can't load tools on demand, so every tool
 // offered goes with every request: a few MCP servers' worth is more than a local model's whole
@@ -43,7 +45,7 @@ export type LocalModel = {
   type?: string
   display_name?: string
   max_context_length?: number
-  loaded_instances?: { config?: { context_length?: number } }[]
+  loaded_instances?: { id?: string; config?: { context_length?: number } }[]
   capabilities?: { trained_for_tool_use?: boolean }
 }
 
@@ -80,12 +82,12 @@ export function advice(m: LocalModel) {
   const loaded = m.loaded_instances?.[0]?.config?.context_length
   const parts: string[] = []
   if (loaded === undefined) {
-    parts.push(`It isn't loaded: LM Studio loads it on the first request, which takes a while. Load it there with more than ${withCommas(MIN_CONTEXT)} tokens of context, then pick it again so Claude Code knows its size.`)
+    parts.push(`It isn't loaded: load it in LM Studio with more than ${withCommas(MIN_CONTEXT)} tokens of context, then pick it again.`)
   } else if (loaded < MIN_CONTEXT) {
     parts.push(`It is loaded with ${withCommas(loaded)} tokens of context, and Claude Code needs more than ${withCommas(MIN_CONTEXT)}. Reload it in LM Studio with more, then pick it again.`)
   }
   if (m.capabilities?.trained_for_tool_use !== true) {
-    parts.push("It wasn't trained for tool use, so Claude Code may not work with it.")
+    parts.push("LM Studio doesn't list it as trained for tool use, so Claude Code may not work well with it.")
   }
 
   return parts.join(' ')

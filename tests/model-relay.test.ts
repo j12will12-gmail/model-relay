@@ -53,9 +53,11 @@ type World = {
   env?: Record<string, string>
   lmstudio?: 'off' | 'locked' | 'idle' // LM Studio's server isn't running, asks for a token, or has no model loaded
   stored?: Record<string, unknown> // what the plugin's store holds from earlier sessions
+  only?: string // the one local model LM Studio has loaded, in place of Inkling
+  noLoad?: string // why LM Studio refuses to load a model
 }
 
-function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME }, lmstudio, stored }: World = {}) {
+function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME }, lmstudio, stored, only, noLoad }: World = {}) {
   mock.env(on, env)
   mock.store(on, stored)
   // Paths reach the hooks beneath in the platform's own spelling (backslashes on Windows).
@@ -80,16 +82,36 @@ function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME
     return { value: undefined }
   })
 
+  // LM Studio's tools, when a test needs them, sit above this: with none, nothing can be run.
+  on('process.run', async () => {
+    throw new Error('ENOENT')
+  })
+
   const fetched: string[] = []
+  const sent: { url: string; body: Record<string, unknown> }[] = []
+  let loaded = LOCAL.map(m => ({ ...m, loaded_instances: (only ? m.key === only : m.loaded_instances.length > 0) ? [{ id: m.key, config: { context_length: 65536 } }] : [] }))
+  if (lmstudio === 'idle') {
+    loaded = LOCAL.map(m => ({ ...m, loaded_instances: [] }))
+  }
   on('http.fetch', async (_$, e) => {
     fetched.push(e.url)
+    if (/localhost:1234.*models\/(load|unload)$/.test(e.url)) {
+      const body = JSON.parse(String(e.init?.body)) as Record<string, unknown>
+      sent.push({ url: e.url.split('/').at(-1)!, body })
+      if (noLoad && e.url.endsWith('/load')) {
+        return { value: { status: 400, ok: false, headers: {}, text: JSON.stringify({ error: { message: noLoad } }) } }
+      }
+      loaded = loaded.map(m =>
+        m.key === (body.model ?? body.instance_id) ? { ...m, loaded_instances: body.model ? [{ id: m.key, config: { context_length: Number(body.context_length) } }] : [] } : m,
+      )
+      return { value: { status: 200, ok: true, headers: {}, text: '{}' } }
+    }
     if (e.url.startsWith('http://localhost:1234/')) {
       if (lmstudio === 'off') {
         throw new Error('connect ECONNREFUSED 127.0.0.1:1234')
       }
       const answer = lmstudio === 'locked' ? 401 : 200
-      const models = lmstudio === 'idle' ? LOCAL.map(m => ({ ...m, loaded_instances: [] })) : LOCAL
-      return { value: { status: answer, ok: answer === 200, headers: {}, text: JSON.stringify({ models }) } }
+      return { value: { status: answer, ok: answer === 200, headers: {}, text: JSON.stringify({ models: loaded }) } }
     }
     if (slow) {
       await slow.clock.sleep(slow.ms)
@@ -119,7 +141,7 @@ function world(on: On, { settings, status = 200, slow, env = { USERPROFILE: HOME
 
   const read = (path = SETTINGS) => JSON.parse(files.get(path) ?? '{}') as { env?: Record<string, string> } & Record<string, unknown>
 
-  return { files, writes, fetched, commands, status: status_, toasts, read }
+  return { files, sent, writes, fetched, commands, status: status_, toasts, read }
 }
 
 const START = { cwd: 'C:/work', surface: 'terminal', isInteractive: true } as const
@@ -363,7 +385,7 @@ test('the slash commands switch, search, add and remove', KEY, async ($, on) => 
   await $.session.start(START)
   expect(w.commands).toEqual([
     'switchback', 'switchopenrouter', 'switchfree', 'switchcoder', 'switchqwen', 'switchgpt', 'switchlmstudio', 'claudemode',
-    'addmodel', 'findmodel', 'removemodel', 'switchmodel', 'lmstudio',
+    'addmodel', 'findmodel', 'removemodel', 'switchmodel', 'lmstudio', 'huggingface',
   ])
 
   expect((await $.command.run(typed('switchcoder')))?.text).toMatch(/Switched to Nemotron 3 Ultra/)
@@ -486,10 +508,12 @@ test('/lmstudio lists and switches, and moving on to OpenRouter clears what was 
 
   // The id matches whatever its capitals, and the model joins the dropdown under its name.
   expect((await $.command.run(typed('lmstudio', 'Qwen/Qwen3-VL-4B')))?.text).toMatch(
-    /Switched to Qwen3 VL 4B \(local\)\. Start a new session to use it\. Don't carry on in this one: .* Keep LM Studio's server running\. It isn't loaded: .* more than 40,000 tokens of context, then pick it again/,
+    /Switched to Qwen3 VL 4B \(local\)\. Start a new session to use it\. Don't carry on in this one: .* Keep LM Studio's server running\.$/,
   )
   expect(w.read().env?.ANTHROPIC_MODEL).toBe('qwen/qwen3-vl-4b')
-  expect(w.read().env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('262144')
+  // It wasn't loaded, so it was, with room for Claude Code to work in.
+  expect(w.sent).toEqual([{ url: 'load', body: { model: 'qwen/qwen3-vl-4b', context_length: 65536 } }])
+  expect(w.read().env?.CLAUDE_CODE_MAX_CONTEXT_TOKENS).toBe('65536')
   expect((await $.command.run(typed('lmstudio', 'qwen/qwen3-vl-4b')))?.text).toMatch(/Already set to Qwen3 VL 4B \(local\)/)
   // /switchopenrouter still means the OpenRouter model used last, never a local one.
   expect((await $.command.run(typed('switchopenrouter')))?.text).toMatch(/Switched to OpenRouter free router/)
@@ -650,7 +674,7 @@ test('with LM Studio off or locked it says what to do, and settings stay as they
   mock.clock(on)
   const w = world(on, { settings: {}, lmstudio: 'off' })
   await $.session.start(START)
-  expect((await $.command.run(typed('lmstudio')))?.text).toMatch(/LM Studio isn't answering at http:\/\/localhost:1234\. Open LM Studio and start its server/)
+  expect((await $.command.run(typed('lmstudio')))?.text).toMatch(/LM Studio isn't answering at http:\/\/localhost:1234, and Model-Relay couldn't start it\. Open LM Studio and start its server/)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await ui.press({ key: 'manage' })
   await ui.press({ key: 'lmstudio' })
@@ -740,4 +764,53 @@ test("a router whose price varies isn't called free", async ($, on) => {
   const text = (await $.command.run(typed('findmodel', 'auto router')))?.text
   expect(text).toMatch(/openrouter\/auto  -  Auto Router, price varies/)
   expect(text).not.toMatch(/Auto Router, free/)
+})
+
+const QWEN_LOCAL = { added: [{ model: 'qwen/qwen3-vl-4b', label: 'Qwen3 VL 4B (local)', detail: 'x', provider: 'lmstudio' }] }
+
+test('picking a local model that is not loaded asks before unloading another, then loads it', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {}, stored: QWEN_LOCAL })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.select({ key: 'model', value: 'lmstudio:qwen/qwen3-vl-4b' })
+  expect(await ui.find({ type: 'Text', text: /^LM Studio has Inkling 2 Mini loaded\. Unload it to make room for Qwen3 VL 4B\?/ })).toBeDefined()
+  expect(w.sent).toEqual([])
+  expect(w.writes).toEqual([])
+
+  await ui.press({ key: 'confirm-yes' })
+  expect(w.sent).toEqual([
+    { url: 'unload', body: { instance_id: 'thinkingmachines/inkling-2-mini' } },
+    { url: 'load', body: { model: 'qwen/qwen3-vl-4b', context_length: 65536 } },
+  ])
+  expect(w.read().env?.ANTHROPIC_MODEL).toBe('qwen/qwen3-vl-4b')
+  expect(await ui.find({ key: 'confirm-yes' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('both models can stay loaded, and Cancel changes nothing', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {}, stored: QWEN_LOCAL })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.select({ key: 'model', value: 'lmstudio:qwen/qwen3-vl-4b' })
+  await ui.press({ key: 'confirm-no' })
+  expect(w.sent).toEqual([])
+  expect(w.writes).toEqual([])
+  await ui.select({ key: 'model', value: 'lmstudio:qwen/qwen3-vl-4b' })
+  await ui.press({ key: 'confirm-both' })
+  expect(w.sent.map(s => s.url)).toEqual(['load'])
+  await ui.unmount()
+})
+
+test('a model LM Studio refuses to load is not switched to, and it says why', async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { settings: {}, stored: QWEN_LOCAL, lmstudio: 'idle', noLoad: 'insufficient system resources' })
+  await $.session.start(START)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.select({ key: 'model', value: 'lmstudio:qwen/qwen3-vl-4b' })
+  expect(await ui.find({ type: 'Text', text: /^LM Studio couldn't load Qwen3 VL 4B, so nothing was switched\. It said: insufficient system resources/ })).toBeDefined()
+  expect(w.sent.map(s => s.body.context_length)).toEqual([65536, 40960])
+  expect(w.writes).toEqual([])
+  await ui.unmount()
 })

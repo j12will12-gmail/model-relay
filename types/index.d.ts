@@ -22,9 +22,31 @@ export type Manage = { query: string; title: string; hits: SearchHit[]; provider
 // A model the user added to the dropdown, kept in the plugin's store across sessions.
 export type AddedModel = { model: string; label: string; detail: string; provider?: Provider }
 
+// A model on Hugging Face, in the version that suits this computer best, and what the check of it
+// said. `canAdd` is false when it wouldn't run here, `isFull` true when it does at full speed.
+export type HubHit = { repo: string; quant: string; bytes: number; canAdd: boolean; isFull: boolean; text: string }
+// A Hugging Face model on this computer: LM Studio's key for it, and its file in LM Studio's folder.
+export type Installed = { key: string; name: string; path: string; bytes: number; quant: string }
+// The Hugging Face panel: this computer, what was searched and came back, and what is here already.
+// `busy` is what it is doing right now, '' when nothing.
+export type HubPanel = { computer: string; busy: string; query: string; hits: HubHit[]; here: Installed[] }
+// A download LM Studio is doing, kept in the store so any session can finish it. `done` is bytes.
+export type Download = { job: string; repo: string; quant: string; bytes: number; done: number; tries: number }
+export type Confirm = { kind: 'delete'; model: Installed; text: string } | { kind: 'load'; key: string; text: string }
+
 declare module 'claude-code' {
   interface PluginState {
     // `searching`: what the search box is looking for right now, or null when no search runs.
-    'model-relay': { setting: SwitchState | null; note: string; manage: Manage | null; searching: string | null }
+    // `hub`: the Hugging Face panel while it is open. `downloads`: what LM Studio is fetching.
+    // `confirm`: a question the user must answer before something is deleted or replaced.
+    'model-relay': {
+      setting: SwitchState | null
+      note: string
+      manage: Manage | null
+      searching: string | null
+      hub: HubPanel | null
+      downloads: Download[]
+      confirm: Confirm | null
+    }
   }
 }

@@ -1,17 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AddedModel, Provider, SearchHit, SearchResult, SwitchChoice, SwitchState } from '../types'
+import type { Confirm, Provider, SearchHit, SearchResult, SwitchChoice } from '../types'
+import { addedModels, keepLocal, labelOf, messageOf, readSettings, refresh, saveAdded, writeSettings } from './base'
 import { asText, canUseTools, catalogUrl, fromProvider, parseCatalog, plan, select, summary, wordsOf } from './catalog'
+import { addFromHub, askToDelete, closeHub, deleteModel, downloadText, findInHub, openHub, searchHub, watch } from './hub'
+import { hubAsText, repoOf } from './huggingface'
+import { fetchLocal, load, unload } from './local'
 import type { LocalModel } from './lmstudio'
-import { advice, assumedWindow, countsTwice, LMSTUDIO_BASE_URL, LMSTUDIO_MODELS_URL, loadedModel, LOCAL_TOOLS, localAsText, localModels, NO_LOCAL_MODELS, parseLocal, windowOf } from './lmstudio'
-import type { Settings } from './switching'
-import { asAdded, asLastModel, BUILT_IN, formatSettings, isBuiltIn, LMSTUDIO_KEY, parseSettings, stateFrom, windowIn, withAnthropic, withLmStudio, withModel } from './switching'
+import { advice, assumedWindow, countsTwice, LMSTUDIO_BASE_URL, loadedModel, LOCAL_TOOLS, localAsText, localModels, NO_LOCAL_MODELS, windowOf } from './lmstudio'
+import { asLastModel, BUILT_IN, isBuiltIn, LMSTUDIO_KEY, windowIn, withAnthropic, withLmStudio, withModel } from './switching'
 
 const setting = atom({ plugin: 'model-relay', key: 'setting' } as const, null)
 const note = atom({ plugin: 'model-relay', key: 'note' } as const, '')
 const manage = atom({ plugin: 'model-relay', key: 'manage' } as const, null)
 const searching = atom({ plugin: 'model-relay', key: 'searching' } as const, null)
+const hub = atom({ plugin: 'model-relay', key: 'hub' } as const, null)
+const downloads = atom({ plugin: 'model-relay', key: 'downloads' } as const, [])
+const confirm = atom({ plugin: 'model-relay', key: 'confirm' } as const, null)
 
 // Slash commands with no argument: where each one switches to.
 const COMMANDS: Record<string, { to: string; description: string }> = {
@@ -32,9 +38,12 @@ const MODEL_COMMANDS = [
   { name: 'removemodel', argumentHint: '<model id>', description: 'Take a model you added off the model list' },
   { name: 'switchmodel', argumentHint: '<model id>', description: 'Switch new sessions to any OpenRouter model by its id' },
   { name: 'lmstudio', argumentHint: '<model id>', description: 'List the models in LM Studio on this computer, or with an id switch new sessions to that one' },
+  { name: 'huggingface', argumentHint: '<words or owner/name>', description: 'Search Hugging Face for models this computer can run; "add <owner/name>" downloads one into LM Studio (no argument opens the panel)' },
 ]
 
 const MANAGE = '__manage'
+const HUB = '__hub'
+const HUB_LABEL = 'Add or Remove Hugging Face Models'
 const NEW_SESSION = 'Start a new session to use it.'
 // Claude Code gives a running session the new address at once, but not the new model.
 const NOT_THIS_ONE = "Don't carry on in this one: it may already be sending to LM Studio."
@@ -44,44 +53,10 @@ const SEARCH_TIMEOUT_MS = 25000
 // What the panel says it is looking for while the OpenAI button's list loads.
 const OPENAI_LIST = 'OpenAI models'
 const LMSTUDIO_LIST = 'LM Studio models'
-const LMSTUDIO_DOWN = `LM Studio isn't answering at ${LMSTUDIO_BASE_URL}. Open LM Studio and start its server (the Developer tab, or "lms server start" in a terminal), then try again.`
 
 // Each search's number. Stop, Done or a newer search moves it on, and a search whose number is no
 // longer current has its result thrown away when it arrives.
 let searchRun = 0
-
-// Claude Code's user settings.json, where the env block that picks the model lives.
-async function settingsPath($: EngineInterface) {
-  const dir = await $.env.get('CLAUDE_CONFIG_DIR')
-  if (dir) {
-    return `${dir}/settings.json`
-  }
-  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
-  if (!home) {
-    throw new Error('Could not find your home folder.')
-  }
-
-  return `${home}/.claude/settings.json`
-}
-
-async function readSettings($: EngineInterface): Promise<Settings> {
-  const path = await settingsPath($)
-
-  return (await $.fs.exists(path)) ? parseSettings(await $.fs.read(path), path) : {}
-}
-
-async function writeSettings($: EngineInterface, settings: Settings) {
-  await $.fs.write(await settingsPath($), formatSettings(settings))
-}
-
-// The models the user added, and the OpenRouter model used last, in the plugin's own store.
-async function addedModels($: EngineInterface) {
-  return asAdded(await $.store.get('added'))
-}
-
-async function saveAdded($: EngineInterface, models: AddedModel[]) {
-  await $.store.set('added', models)
-}
 
 async function fetchCatalog($: EngineInterface, category?: string) {
   const res = await $.http.fetch(catalogUrl(category), { headers: { 'User-Agent': 'model-relay' } })
@@ -116,37 +91,6 @@ async function openAiModels($: EngineInterface): Promise<SearchResult> {
   return fromProvider(await fetchCatalog($), 'openai', 'OpenAI', 10)
 }
 
-// The models LM Studio has on this computer. Its server being off is the usual failure, so that
-// failure says how to start it.
-async function fetchLocal($: EngineInterface): Promise<LocalModel[]> {
-  const res = await $.http.fetch(LMSTUDIO_MODELS_URL, { timeoutMs: 5000 }).catch(() => null)
-  if (res === null) {
-    throw new Error(LMSTUDIO_DOWN)
-  }
-  if (res.status === 401 || res.status === 403) {
-    throw new Error("LM Studio's server asks for an API token, which Model-Relay can't supply yet. Turn off Require Authentication in LM Studio's server settings, then try again.")
-  }
-  if (!res.ok) {
-    throw new Error(`LM Studio answered with status ${res.status}. Claude Code needs a recent LM Studio: update it, then try again.`)
-  }
-
-  return parseLocal(res.text)
-}
-
-function labelOf(state: SwitchState) {
-  const choice = state.choices.find(c => c.key === state.current)
-
-  return choice ? choice.label : (state.model ?? 'unknown model')
-}
-
-async function refresh($: EngineInterface) {
-  const state = stateFrom(await readSettings($), await addedModels($))
-  await update($, setting, () => state)
-  $.ui.status(`Model: ${labelOf(state)}`)
-
-  return state
-}
-
 // Switches new sessions to Anthropic, to an OpenRouter model or (with `provider`) to one of LM
 // Studio's, and says what happened. LM Studio is asked about its model first (`local` when the
 // caller already has its answer): it must be running to be of use, and it knows the model's
@@ -162,6 +106,19 @@ async function switchTo($: EngineInterface, apiKey: string, model: string | null
       await update($, note, () => text)
 
       return text
+    }
+    if (typeof asked !== 'string' && !isLoaded(theirs)) {
+      const name = theirs.display_name ?? theirs.key
+      await update($, note, () => `Loading ${name} in LM Studio. This can take a minute...`)
+      try {
+        await load($, theirs)
+        theirs = (await fetchLocal($)).find(m => m.key === model) ?? theirs
+      } catch (err) {
+        const text = `LM Studio couldn't load ${name}, so nothing was switched. It said: ${messageOf(err)}`
+        await update($, note, () => text)
+
+        return text
+      }
     }
   }
   const settings = await readSettings($)
@@ -187,6 +144,41 @@ async function switchTo($: EngineInterface, apiKey: string, model: string | null
   }
 
   return text
+}
+
+const isLoaded = (m: LocalModel) => (m.loaded_instances?.length ?? 0) > 0
+
+// A local model picked in the dropdown. Loading it beside another could take all the computer's
+// memory, and unloading that one could cut off a session, so the user says which.
+async function pickLocal($: EngineInterface, apiKey: string, model: string) {
+  const models = await fetchLocal($).catch((err: unknown) => messageOf(err))
+  if (typeof models === 'string') {
+    await update($, note, () => models)
+    return
+  }
+  const wanted = models.find(m => m.key === model)
+  const others = models.filter(m => m.type === 'llm' && isLoaded(m)).map(m => m.display_name ?? m.key)
+  if (wanted && !isLoaded(wanted) && others.length > 0) {
+    await update($, note, () => '')
+    await update($, confirm, () => ({
+      kind: 'load' as const,
+      key: model,
+      text: `LM Studio has ${others.join(' and ')} loaded. Unload it to make room for ${wanted.display_name ?? model}? A session still using it would stop working.`,
+    }))
+    return
+  }
+  await switchTo($, apiKey, model, 'lmstudio', models)
+}
+
+async function loadAndSwitch($: EngineInterface, apiKey: string, model: string, isAlone: boolean) {
+  await update($, confirm, () => null)
+  if (isAlone) {
+    await update($, note, () => 'Making room in LM Studio...')
+    for (const m of (await fetchLocal($)).filter(m => m.type === 'llm' && isLoaded(m))) {
+      await unload($, m)
+    }
+  }
+  await switchTo($, apiKey, model, 'lmstudio')
 }
 
 // /switchmodel: any OpenRouter model by its id, once OpenRouter confirms the id and that the
@@ -281,18 +273,6 @@ async function addModel($: EngineInterface, id: string) {
   await update($, note, () => text)
 
   return text
-}
-
-// Keeps one of LM Studio's models in the dropdown; false when it is there already. Nothing is
-// looked up: the model came from LM Studio's own list.
-async function keepLocal($: EngineInterface, hit: SearchHit) {
-  const added = await addedModels($)
-  if (added.some(a => a.provider === 'lmstudio' && a.model === hit.id)) {
-    return false
-  }
-  await saveAdded($, [...added, { model: hit.id, label: hit.label, detail: hit.detail, provider: 'lmstudio' }])
-
-  return true
 }
 
 // The panel's Add button beside one of LM Studio's models.
@@ -392,8 +372,6 @@ function act($: EngineInterface, work: () => Promise<unknown>) {
   work().catch((err: unknown) => update($, note, () => `Something went wrong: ${messageOf(err)}`))
 }
 
-const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
-
 // A slash command's answer; an error shows as its output instead of failing the command.
 const answer = (work: () => Promise<string>) =>
   work()
@@ -451,6 +429,7 @@ export const register: Register = (on, options) => {
     // A search cut off by a reload never answers: clear what it left on screen.
     await update($, searching, () => null)
     await refresh($).catch((err: unknown) => update($, note, () => `model-relay can't read your settings: ${messageOf(err)}`))
+    watch($) // a download an earlier session began
     // Picks up switches made elsewhere (another session, or settings.json edited by hand).
     $.clock.every(60000, () => act($, () => refresh($)))
 
@@ -530,6 +509,24 @@ export const register: Register = (on, options) => {
     }),
   ).catch(commandFailed)
 
+  on('command.run', { command: 'huggingface' }, ($, e) =>
+    answer(async () => {
+      const arg = e.args.trim()
+      if (arg === '') {
+        await openHub($)
+
+        return 'Search Hugging Face in the box above the prompt (ctrl+x then tab to reach it).'
+      }
+      const named = /^add\s+(.+)$/i.exec(arg)?.[1]
+      if (named === undefined) {
+        return hubAsText(arg, await searchHub($, arg))
+      }
+      const repo = repoOf(named)
+
+      return repo === null ? 'Usage: /huggingface add <owner/name>, for example /huggingface add openbmb/MiniCPM5-15B-A2.5B-GGUF' : addFromHub($, repo)
+    }),
+  ).catch(commandFailed)
+
   // A session on LM Studio is offered the core tools alone (LOCAL_TOOLS says why). MCP servers and
   // their settings are left as they are, and sessions elsewhere are offered everything.
   on('tool.offer', async ($, e, next) => {
@@ -567,9 +564,30 @@ export const register: Register = (on, options) => {
       const choice = state.choices.find(c => c.key === value)
       if (value === MANAGE) {
         act($, () => openManage($))
+      } else if (value === HUB) {
+        act($, () => openHub($))
       } else if (choice && value !== state.current) {
-        act($, () => (choice.key === LMSTUDIO_KEY ? switchToLoaded($, apiKey) : switchTo($, apiKey, modelOf(choice), choice.provider)))
+        act($, () =>
+          choice.key === LMSTUDIO_KEY
+            ? switchToLoaded($, apiKey)
+            : choice.provider && choice.model
+              ? pickLocal($, apiKey, choice.model)
+              : switchTo($, apiKey, modelOf(choice), choice.provider),
+        )
       }
+    }
+
+    const answersTo = (question: Confirm) => {
+      const no = { key: 'confirm-no', label: 'Cancel', run: () => update($, confirm, () => null) }
+      if (question.kind === 'delete') {
+        return [{ key: 'confirm-yes', label: 'Delete', run: () => deleteModel($, question.model) }, no]
+      }
+
+      return [
+        { key: 'confirm-yes', label: 'Unload it and switch', run: () => loadAndSwitch($, apiKey, question.key, true) },
+        { key: 'confirm-both', label: 'Keep both loaded', run: () => loadAndSwitch($, apiKey, question.key, false) },
+        no,
+      ]
     }
 
     if (e.surface === 'mobile') {
@@ -596,6 +614,55 @@ export const register: Register = (on, options) => {
     const { Box, Button, Input, Select, Text } = $.ui.resolve(e)
     const panel = await read($, manage)
     const searchingFor = await read($, searching)
+    const shelf = await read($, hub)
+    const question = await read($, confirm)
+    const coming = (await read($, downloads)).map(d => <Text dimColor>{downloadText(d)}</Text>)
+    const asked = question !== null && (
+      <Box flexDirection="column">
+        <Text>{question.text}</Text>
+        <Box flexDirection="row" columnGap={1}>
+          {answersTo(question).map(({ key, label, run }) => (
+            <Button key={key} label={label} onPress={() => act($, run)} />
+          ))}
+        </Box>
+      </Box>
+    )
+
+    if (shelf !== null) {
+      return (
+        <Box flexDirection="column">
+          <Text bold>Add or remove Hugging Face models, run by LM Studio on this computer</Text>
+          {shelf.computer !== '' && <Text dimColor>This computer: {shelf.computer}</Text>}
+          <Input
+            key="hub-search"
+            label="Search"
+            placeholder="name, owner/name, or a Hugging Face link (e.g. qwen3 coder)"
+            submitLabel="search"
+            autoFocus
+            onSubmit={value => act($, () => findInHub($, value))}
+          />
+          {shelf.busy !== '' && <Text dimColor>{shelf.busy}</Text>}
+          {shelf.hits.length > 0 && <Text dimColor>On Hugging Face for "{shelf.query}", most downloaded first (speeds are estimates):</Text>}
+          {shelf.hits.map((hit, i) => (
+            <Box flexDirection="row">
+              {hit.canAdd && <Button key={`hub-add-${i}`} label="Add" onPress={() => act($, () => addFromHub($, hit.repo, hit.quant))} />}
+              <Text wrap="truncate-end" dimColor={!hit.canAdd}> {hit.repo}  {hit.text}</Text>
+            </Box>
+          ))}
+          {coming}
+          {shelf.here.length > 0 && <Text dimColor>From Hugging Face on this computer:</Text>}
+          {shelf.here.map((m, i) => (
+            <Box flexDirection="row">
+              <Button key={`hub-remove-${i}`} label="Remove" onPress={() => act($, () => askToDelete($, m))} />
+              <Text wrap="truncate-end"> {m.name}  {m.quant}  {(m.bytes / 1e9).toFixed(1)} GB</Text>
+            </Box>
+          ))}
+          {asked}
+          {message !== '' && <Text>{message}</Text>}
+          <Button key="hub-done" label="Done" onPress={() => act($, () => closeHub($))} />
+        </Box>
+      )
+    }
 
     if (panel !== null) {
       const added = state.choices.filter(c => c.custom)
@@ -649,6 +716,7 @@ export const register: Register = (on, options) => {
       items.push({ value: 'other', label: `Other: ${state.model ?? 'unknown'}` })
     }
     items.push({ value: MANAGE, label: '+ Add or remove models...' })
+    items.push({ value: HUB, label: `+ ${HUB_LABEL}` })
 
     return (
       <Box flexDirection="column">
@@ -657,6 +725,8 @@ export const register: Register = (on, options) => {
           <Text> </Text>
           <Button key="manage" label="Add or remove models" onPress={() => act($, () => openManage($))} />
         </Box>
+        {coming}
+        {asked}
         {message !== '' && <Text dimColor>{message}</Text>}
       </Box>
     )
