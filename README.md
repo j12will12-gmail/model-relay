@@ -4,13 +4,16 @@
 
 Version 1.2.0 · MIT license · A Claude Code plugin by James Willis
 
-Model-Relay lets you choose which model your **new** Claude Code sessions use: Anthropic's Claude models on your normal Claude login, or any model on [OpenRouter](https://openrouter.ai), free or paid. Search OpenRouter's catalog by name, model id or type (such as "coding"), add the models you like to the dropdown, and always see which one is active in the status line. It can also run your sessions on a model in [LM Studio](https://lmstudio.ai) on your own computer, with no key and nothing sent anywhere.
+Model-Relay lets you choose which model your **new** Claude Code sessions use: Anthropic's Claude models on your normal Claude login, or any model on [OpenRouter](https://openrouter.ai), free or paid. Search OpenRouter's catalog by name, model id or type (such as "coding"), add the models you like to the dropdown, and always see which one is active in the status line. It can also run your sessions on your own computer: it finds models on [Hugging Face](https://huggingface.co), checks that your computer can run them, and has [LM Studio](https://lmstudio.ai) download and run them, with no key.
 
 ```
 Model for new sessions: Anthropic (Claude login) ▾ [ Add or remove models ]
 ```
 
 ## Quick start
+
+**Only want models that run on your own computer?** You don't need a key: follow
+[Local models from Hugging Face](#local-models-from-hugging-face) instead.
 
 Four steps: get an OpenRouter key, install the plugin, hand it the key, pick a
 model.
@@ -84,6 +87,7 @@ model.
 - [Requirements](#requirements)
 - [Using Model-Relay](#using-model-relay)
 - [OpenAI models through OpenRouter](#openai-models-through-openrouter)
+- [Local models from Hugging Face](#local-models-from-hugging-face)
 - [Local models in LM Studio](#local-models-in-lm-studio)
 - [Slash commands](#slash-commands)
 - [Examples](#examples)
@@ -108,17 +112,18 @@ model.
 - **A search box** for OpenRouter's catalog. Search by name, model id, type (such as `coding`), or a mix (such as `free coding`).
 - **A [ Show OpenAI models ] button** that lists OpenAI's current models, ready to add. See [OpenAI models through OpenRouter](#openai-models-through-openrouter).
 - **A [ Show LM Studio models ] button** that lists every model LM Studio has on your computer, so you can add particular ones to the dropdown. See [Local models in LM Studio](#local-models-in-lm-studio).
+- **+ Add or Remove Hugging Face Models**, in the dropdown: search Hugging Face, see which models your computer can run, and download or delete them. See [Local models from Hugging Face](#local-models-from-hugging-face).
 - **The active model in the status line**, for example `Model: Qwen3 Coder (paid)`.
 - **Slash commands** for everything in the dropdown.
 
-Only OpenRouter models that can use tools are offered, because Claude Code can't work without them. LM Studio's models are all listed, with a warning on those not trained for tool use.
+Only OpenRouter models that can use tools are offered, because Claude Code can't work without them. The same goes for models from Hugging Face. LM Studio's own models are all listed, with a warning on those it doesn't mark as trained for tool use.
 
 ## Requirements
 
-- **Claude Code**, recent enough to load plugin mods. Tested on Windows 11 with Claude Code 2.1.293.
+- **Claude Code**, recent enough to load plugin mods. Tested on Windows 11 with Claude Code 2.1.355.
 - **An OpenRouter account and API key**, for OpenRouter models ([Quick start](#quick-start) step 1 sets one up). Free models don't need any credit on the account. You don't need a key to switch back to Anthropic or to search.
-- **LM Studio**, for local models only, with a model downloaded and its local server running. No account or key is needed. Tested with LM Studio 0.4.32.
-- **An internet connection**, to search OpenRouter. Local models work without one.
+- **LM Studio**, for local models only, installed and opened once. No account or key is needed. Tested with LM Studio 0.4.32 on Windows 11; adding Hugging Face models hasn't been tried on macOS or Linux yet.
+- **An internet connection**, to search OpenRouter and Hugging Face and to download models. A local model you already have works without one.
 
 ## Using Model-Relay
 
@@ -201,14 +206,144 @@ Model-Relay never sees or stores your OpenAI key. Three things to know, from [Op
 - If your OpenAI key fails or hits a rate limit, OpenRouter falls back to its own capacity by default and spends your OpenRouter credits. To stop that, set the key's **Shared capacity fallback** to "Never use shared capacity".
 - You still need your OpenRouter key: it is what Claude Code signs in with.
 
+## Local models from Hugging Face
+
+[Hugging Face](https://huggingface.co) is a website where companies and individuals publish AI models you can download for free. Model-Relay finds one there, checks that your computer can run it, and has [LM Studio](https://lmstudio.ai) download and run it. You don't need an account or a key for either, and once the model is downloaded your sessions stay on your computer.
+
+Here is everything, from nothing installed to a running session.
+
+### Step 1: Check that you have what it takes
+
+- **Memory (RAM).** This decides which models you can run. As a rough guide, a model needs its download size plus 10%, plus 2 GB. A model of about 9 GB is comfortable on a computer with 32 GB of memory.
+- **Disk space.** The size of the download, plus at least 5 GB to spare.
+- **An internet connection**, for the download only.
+- **Patience on an ordinary laptop.** Without a powerful graphics card, a local model is far slower than Claude. See [How fast it will be](#how-fast-it-will-be).
+
+You don't have to work out what fits. Model-Relay does that in step 5.
+
+### Step 2: Install LM Studio
+
+1. Download LM Studio from [lmstudio.ai](https://lmstudio.ai) and install it.
+2. **Open it once.** That sets up `lms`, the tool Model-Relay uses to work with LM Studio. You don't need to download a model in it.
+3. **Leave LM Studio open.** Model-Relay turns its local server on if it's off.
+
+### Step 3: Install Model-Relay
+
+Skip this if you already have it. Open a terminal and run both commands, in this order:
+
+```
+claude plugin marketplace add j12will12-gmail/model-relay
+claude plugin install model-relay@j12will12-gmail
+```
+
+If you only want local models, you don't need the OpenRouter key from the [Quick start](#quick-start).
+
+### Step 4: Open the Hugging Face panel
+
+1. In a terminal, type `claude` and press **Enter**.
+2. Press **Ctrl+X**, then **Tab**, to reach the **Model for new sessions** dropdown above the prompt.
+3. Choose **+ Add or Remove Hugging Face Models** with the arrow keys and press **Enter**. Typing `/huggingface` at the prompt opens the same panel.
+
+The panel starts by saying what your computer can do, for example:
+
+```
+This computer: Intel(R) Arc(TM) Graphics, 68 GB of memory, up to 39 GB for a model at full speed
+```
+
+### Step 5: Search for a model
+
+Type in the search box and press **Enter**. You can search for:
+
+- **a name:** `minicpm5`, `qwen3 coder`
+- **an exact model:** `openbmb/MiniCPM5-15B-A2.5B-GGUF`
+- **a link** copied from the model's page on huggingface.co
+
+Each result shows the version that suits your computer best and whether it will run:
+
+```
+[ Add ]  openbmb/MiniCPM5-2B-GGUF  Q4_K_M, 1.6 GB, fits, roughly 17 tokens/sec
+[ Add ]  openbmb/MiniCPM5-15B-A2.5B-GGUF  Q4_K_M, 9.1 GB, fits, roughly 18 tokens/sec
+```
+
+| What it says | What it means |
+| --- | --- |
+| `fits` | It runs at your computer's full speed. |
+| `fits partly on the graphics chip, so slower` | It runs, with part of the model in ordinary memory. |
+| `too big: needs about 51 GB of memory ...` | It won't run here, so there is no **[ Add ]** button. |
+| `Q4_K_M` | How far the model is compressed. Model-Relay looks for `Q4_K_M` first, a good balance of quality and size. |
+| `roughly 17 tokens/sec` | An estimate of how fast it writes. A token is about three quarters of a word. |
+
+Models that can't work with Claude Code are left out: those that can't use tools, hold too little text at once, have no GGUF files (the kind LM Studio runs), or ask you to request access first. A search lists up to eight models.
+
+**Which one to pick?** Prefer the model maker's own page over a stranger's copy. For a first try, choose a small one, so the download and the first answer are quick.
+
+### Step 6: Download it
+
+Press **[ Add ]** next to the model. Model-Relay checks your memory and free disk space again, and LM Studio starts the download. A line above the prompt shows how far it is:
+
+```
+Downloading openbmb/MiniCPM5-15B-A2.5B-GGUF (Q4_K_M): 50% of 9.1 GB
+```
+
+You can keep working. LM Studio carries on even if you close Claude Code, and your next session picks up from there. To cancel, open **Downloads** in LM Studio.
+
+When it's done, Model-Relay says the model is ready and adds it to the dropdown, marked **(local)**.
+
+### Step 7: Switch to it
+
+Pick the model from the dropdown. Model-Relay has LM Studio load it, which can take a minute, with enough room for Claude Code (65,536 tokens of context, or 40,960 if that doesn't fit).
+
+If another model is already loaded, you're asked first:
+
+- **[ Unload it and switch ]** frees its memory. This is the right choice on most computers, but a session still using that model stops working.
+- **[ Keep both loaded ]** needs enough memory for both.
+- **[ Cancel ]** changes nothing.
+
+### Step 8: Start a new session
+
+**This matters:** the switch is for new sessions only. Don't carry on in the one you're in.
+
+1. Type `/exit` to leave the session, then `claude` to start a new one.
+2. Check the name at the top. It should be your model, not Claude. Go by that name rather than asking the model, because models often get it wrong.
+3. Send something short first, such as "what is AI, in two sentences".
+
+**The first answer is slow.** The model has to read Claude Code's instructions first, which can take several minutes on a laptop. Claude Code may say "Waiting for API response" or "check your network" meanwhile; nothing is wrong. Later answers in the same session come sooner.
+
+Use a terminal for local models. Sessions in the Claude desktop app's **Code** tab may not follow the switch.
+
+### Go back to Claude
+
+Pick **Anthropic (Claude login)** from the dropdown, or type `/switchback`, then start a new session. The model stays on your computer for next time.
+
+### Remove a model
+
+1. If new sessions use the model, switch to another one first.
+2. Open the panel again (step 4). Models you have from Hugging Face are listed under **From Hugging Face on this computer**.
+3. Press **[ Remove ]**, then **[ Delete ]**.
+
+This deletes the model's files and frees the disk space. To use it again you'd have to download it again. Models from LM Studio's own catalog aren't listed here; remove those in LM Studio.
+
+### How fast it will be
+
+It depends mostly on your computer's memory or graphics card. As an example, these are times from one laptop with integrated graphics and 64 GB of memory. The job was to read a short file, write a three-slide web page and answer a question:
+
+| Model | Download | Time for the job |
+| --- | --- | --- |
+| MiniCPM5-15B-A2.5B | 9.1 GB | 3 min 12 sec |
+| Inkling 2 Mini | 18 GB | 5 min 21 sec |
+
+Most of that was the first read of Claude Code's instructions. The smaller model was quicker, but its page had a bug, so check what a small model makes. Long pieces of work, such as a designed slide deck, can take a local model an hour; Claude or an OpenRouter model suits those better.
+
 ## Local models in LM Studio
+
+This section covers models you already have in LM Studio, and what to expect from any local model. To find and download a new one, see [Local models from Hugging Face](#local-models-from-hugging-face).
 
 [LM Studio](https://lmstudio.ai) runs models on your own computer. Its local server answers in the format Claude Code speaks, so Model-Relay points new sessions straight at it: no OpenRouter, no account, no key, and nothing leaves your computer.
 
 ### Switch to a local model
 
-1. **Get LM Studio ready.** Install it from [lmstudio.ai](https://lmstudio.ai), download a model in it, **load the model**, and start its local server: turn the server on in LM Studio's **Developer** tab, or run `lms server start` in a terminal. Model-Relay looks for it at `http://localhost:1234`, LM Studio's default.
-2. **Pick LM Studio (local model) from the dropdown,** or type `/switchlmstudio`. New sessions use whichever model LM Studio has loaded. LM Studio's server must be running when you pick: Model-Relay asks it which model is loaded and how much context it has.
+1. **Get LM Studio ready.** Install it from [lmstudio.ai](https://lmstudio.ai), download a model in it, and **load the model**. Model-Relay turns LM Studio's local server on if it's off; you can also do it yourself in LM Studio's **Developer** tab, or with `lms server start` in a terminal. Model-Relay looks for the server at `http://localhost:1234`, LM Studio's default.
+2. **Pick LM Studio (local model) from the dropdown,** or type `/switchlmstudio`. New sessions use whichever model LM Studio has loaded.
 3. **Start a new session.** The dropdown and the status line name the model, for example `Model: LM Studio: thinkingmachines/inkling-2-mini`. Keep LM Studio's server running while you use it.
 
 If LM Studio has several models loaded, one trained for tool use is chosen first. If it has none loaded, nothing is switched: Model-Relay lists LM Studio's models instead, so you can load one in LM Studio and pick again, or add one to the dropdown as described next.
@@ -228,9 +363,9 @@ The **LM Studio (local model)** entry follows whatever LM Studio has loaded. To 
    [ Add ]  Gemma 3n E4B (local)  google/gemma-3n-e4b  not loaded, up to 32,768 context, not trained for tool use
    ```
 
-2. **Press [ Add ]** next to the model you want, then pick it from the dropdown.
+2. **Press [ Add ]** next to the model you want, then pick it from the dropdown. If it isn't loaded, Model-Relay has LM Studio load it, and asks first when another model is loaded.
 
-Or use a slash command: `/lmstudio` lists the models, and `/lmstudio qwen/qwen3-vl-4b` adds that model to the dropdown and switches to it.
+Or use a slash command: `/lmstudio` lists the models, and `/lmstudio qwen/qwen3-vl-4b` adds that model to the dropdown and switches to it. The command loads the model without asking, beside any other that is loaded.
 
 ### What a local session can and can't use
 
@@ -242,10 +377,10 @@ LM Studio can't load tools on demand the way Anthropic's service does, so every 
 
 Claude Code asks a lot of a model, and many local models aren't up to it. Four things matter:
 
-- **Tool use.** Claude Code works through tools (reading files, running commands). Models trained for tool use are listed first; the rest are marked "not trained for tool use" and will usually fail to do anything.
-- **Context length.** Claude Code's own instructions take up a lot of room. Load the model with at least 40,000 tokens of context, and more if your computer can hold it; set the context length when you load the model in LM Studio. A loaded model with less is marked "too little context for Claude Code". When you switch, Model-Relay tells Claude Code the context length the model is loaded with, so Claude Code sums up a long conversation before it overflows. LM Studio reports part of each prompt twice, which on its own would make Claude Code do that at half the context; Model-Relay corrects for it while the session runs. If you reload the model with a different context length, or load a different model, run `/switchlmstudio` (or pick the model again) so Claude Code learns the new size. For a model that isn't loaded, Model-Relay can only pass on the most the model supports, so load it first.
+- **Tool use.** Claude Code works through tools (reading files, running commands). Models trained for tool use are listed first; the rest are marked "not trained for tool use" and may fail to do anything. LM Studio decides that mark, and it can be missing a model that does support tools: MiniCPM5-15B-A2.5B carries it and works.
+- **Context length.** Claude Code's own instructions take up a lot of room. A model needs at least 40,000 tokens of context. When Model-Relay loads a model it takes care of that; when you load one yourself in LM Studio, set the context length there. A loaded model with less is marked "too little context for Claude Code". When you switch, Model-Relay tells Claude Code the context length the model is loaded with, so Claude Code sums up a long conversation before it overflows. LM Studio reports part of each prompt twice, which on its own would make Claude Code do that at half the context; Model-Relay corrects for it while the session runs. If you reload the model with a different context length, or load a different model, run `/switchlmstudio` (or pick the model again) so Claude Code learns the new size.
 - **Thinking.** Claude Code asks for a lot of thinking, and a local model thinks as slowly as it writes. In LM Studio sessions Model-Relay asks for low effort instead, which can make answers less careful. To choose another level for models that support it, add `CLAUDE_CODE_EFFORT_LEVEL` (`medium`, `high` or `xhigh`) to `env` in your `settings.json`; it then applies to every session, and `/effort` has no effect while it is set or in LM Studio sessions.
-- **Speed.** Claude Code sends several thousand tokens of instructions before your first word, and a local model has to read them all. On a modest machine the first answer of a session can take several minutes, with nothing on screen meanwhile; later answers come faster, because LM Studio remembers what it has read. Model-Relay sets Claude Code to wait up to 30 minutes for it instead of the usual 5. A model that isn't loaded is also loaded by LM Studio on the first request.
+- **Speed.** Claude Code sends several thousand tokens of instructions before your first word, and a local model has to read them all. On a modest machine the first answer of a session can take several minutes, with nothing on screen meanwhile; later answers come faster, because LM Studio remembers what it has read. Model-Relay sets Claude Code to wait up to 30 minutes for it instead of the usual 5.
 
 Embedding models are left out of the list, because they can't hold a conversation.
 
@@ -268,6 +403,9 @@ Embedding models are left out of the list, because they can't hold a conversatio
 | `/switchlmstudio` | New sessions use the model LM Studio has loaded on this computer |
 | `/lmstudio` | List the models in LM Studio on this computer |
 | `/lmstudio <id>` | New sessions use that LM Studio model, which is also added to the dropdown |
+| `/huggingface` | Open the Hugging Face panel |
+| `/huggingface <words>` | Search Hugging Face for models this computer can run |
+| `/huggingface add <owner/name>` | Download that model into LM Studio, if this computer can run it |
 | `/findmodel <words>` | Search OpenRouter by type or name, such as `/findmodel coding` |
 | `/addmodel <id>` | Add a model to the dropdown. With no id it opens the search box; with words it searches |
 | `/removemodel <id>` | Take a model you added off the dropdown |
@@ -276,9 +414,10 @@ Embedding models are left out of the list, because they can't hold a conversatio
 ## Examples
 
 1. **Try a free coding model.** Click **[ Add or remove models ]**, type `free coding`, press Enter, then press **[ Add ]** next to a model. Pick it from the dropdown and start a new session.
-2. **Run on a local model.** Load a model in LM Studio and start its server, pick **LM Studio (local model)** from the dropdown, then start a new session.
-3. **Go back to Claude.** Pick "Anthropic (Claude login)" from the dropdown, or type `/switchback`, then start a new session.
-4. **Check what new sessions will use.** Type `/claudemode`, or look at the status line.
+2. **Run on a local model.** Load a model in LM Studio, pick **LM Studio (local model)** from the dropdown, then start a new session.
+3. **Get a model from Hugging Face.** Pick **+ Add or Remove Hugging Face Models** from the dropdown, search for `minicpm5`, and press **[ Add ]** next to one that fits. When it's ready, pick it from the dropdown and start a new session.
+4. **Go back to Claude.** Pick "Anthropic (Claude login)" from the dropdown, or type `/switchback`, then start a new session.
+5. **Check what new sessions will use.** Type `/claudemode`, or look at the status line.
 
 ## What it changes, sends and stores
 
@@ -290,9 +429,17 @@ Model-Relay does exactly the following, and nothing else.
 
 While new sessions use LM Studio, Claude Code sends all of that to LM Studio's server on your own computer instead, and it goes no further. In LM Studio mode, too, claude.ai connectors aren't available.
 
-**What the plugin itself sends.** Two kinds of request. When you search or add an OpenRouter model, it reads OpenRouter's public model list from `https://openrouter.ai/api/v1/models`. When you list LM Studio's models, it reads them from `http://localhost:1234/api/v1/models`, which is LM Studio on your own computer. Neither request carries a key or anything about you or your work.
+**What the plugin itself sends.** Three kinds of request, none of which carries a key or anything about you or your work:
 
-**What it stores.** Your OpenRouter key, in Claude Code's secure storage, plus in `settings.json` while OpenRouter is in use. The list of models you added (OpenRouter's and LM Studio's), the OpenRouter model you used last, and whether LM Studio's token counts ran double, in the plugin's own storage on your computer. Model-Relay has no server, no analytics and no telemetry. See [PRIVACY.md](PRIVACY.md).
+- When you search or add an OpenRouter model, it reads OpenRouter's public model list from `https://openrouter.ai/api/v1/models`.
+- When you search or add a Hugging Face model, it sends your search words or the model's name to `https://huggingface.co/api/models`. Nothing about your computer is sent: the check of what fits happens on it. LM Studio does the download itself, from Hugging Face.
+- To list, download, load and unload local models, it talks to LM Studio on your own computer, at `http://localhost:1234`.
+
+**What it runs on your computer.** For local models only, LM Studio's `lms` tool: to start LM Studio's server, list its models, and read your graphics chip and amount of memory. On Windows it also asks PowerShell for your memory's speed and the free disk space; elsewhere it asks `df` for the disk space. It reads LM Studio's `settings.json` to learn where models are kept.
+
+**What it deletes.** Only a Hugging Face model's files in LM Studio's models folder, and only after you press **[ Remove ]** and then **[ Delete ]**.
+
+**What it stores.** Your OpenRouter key, in Claude Code's secure storage, plus in `settings.json` while OpenRouter is in use. The list of models you added (OpenRouter's and LM Studio's), the OpenRouter model you used last, Hugging Face downloads in progress, and whether LM Studio's token counts ran double, in the plugin's own storage on your computer. Model-Relay has no server, no analytics and no telemetry. See [PRIVACY.md](PRIVACY.md).
 
 If your `settings.json` already holds an OpenRouter key from switching some other way, switching between OpenRouter models keeps that key even when you haven't given Model-Relay one.
 
@@ -306,12 +453,18 @@ If your `settings.json` already holds an OpenRouter key from switching some othe
 | A note says the model "isn't described by this version's model catalog" | Expected for OpenRouter models: Claude Code doesn't know their context size, so it keeps conversations within 200k tokens. Nothing is wrong. |
 | A model gives errors after switching | It may be rate-limited, retired, or out of credit on your OpenRouter account. Pick another model, or `/switchback`. |
 | "Server error", retrying again and again, on a local model | The request may be larger than the model's context: LM Studio's log then says "exceeds the available context size". Start a new session after switching, and load the model with more context if it still happens. |
-| "LM Studio isn't answering" | Open LM Studio and start its local server: the **Developer** tab, or `lms server start` in a terminal. It must be on port 1234. |
+| A Hugging Face model says "too big" | It needs more memory than your computer can give it. Pick a smaller one. |
+| "No model on Hugging Face matches ..." | Try fewer or different words. Models that can't use tools or have no GGUF files are left out, so try adding `gguf` to the name. |
+| "Couldn't run LM Studio's lms tool" | Install LM Studio, open it once, then try again. |
+| A download seems stuck, or you want to cancel it | Open **Downloads** in LM Studio. |
+| "LM Studio couldn't load ..." | Usually too little free memory. Unload other models in LM Studio, close big programs, or pick a smaller model. |
+| "Waiting for API response" or "check your network" on a local model | The model is still reading or thinking. Give it several minutes, longer on a slow computer. |
+| "LM Studio isn't answering" | Model-Relay couldn't turn its server on. Open LM Studio and start its local server: the **Developer** tab, or `lms server start` in a terminal. It must be on port 1234. |
 | "LM Studio's server asks for an API token" | Turn off **Require Authentication** in LM Studio's server settings. |
 | A local model answers with errors, or does nothing useful | Pick a model trained for tool use, and load it in LM Studio with at least 40,000 tokens of context. See [Choosing a local model that works](#choosing-a-local-model-that-works). |
 | `/context` shows a larger window than the model has | Expected in LM Studio sessions: the token count shown runs about double too, and the two cancel out. |
 | "Autocompact is thrashing" | The model has too little context. Load it with at least 40,000 tokens, pick it again, and start a new session. |
-| A local model's first answer takes very long | The model has to read Claude Code's instructions first, and LM Studio may still be loading it. Load it in LM Studio beforehand, use a smaller or faster model, or wait. |
+| A local model's first answer takes very long | The model has to read Claude Code's instructions first, and LM Studio may still be loading it. Load it in LM Studio beforehand, use a smaller or faster model, or wait. Run one local session at a time, as two share the same chip. |
 | "LM Studio no longer has a model with the id ..." | The model was deleted or renamed in LM Studio. Remove it under **Models you added**, then add it again from **[ Show LM Studio models ]**. |
 | "Search failed" | Check your internet connection. OpenRouter may also be down; try again in a moment. |
 | "isn't valid JSON" | Fix the syntax error in the named `settings.json`; Model-Relay won't write to a file it can't read. |
@@ -333,7 +486,10 @@ Switch back to Anthropic first (`/switchback`), then uninstall the plugin from `
 
 ## Version history
 
-- **1.2.0** (December 21, 2026): added local models in LM Studio. Pick
+- **1.2.0** (December 22, 2026): added local models. **+ Add or Remove
+  Hugging Face Models** searches Hugging Face, shows which models your
+  computer can run, and has LM Studio download them. For a model you
+  already have, pick
   **LM Studio (local model)** from the dropdown and new sessions run on
   the model LM Studio has loaded, with no key and nothing leaving your
   computer. A **[ Show LM Studio models ]** button and the `/lmstudio`
@@ -363,4 +519,4 @@ Report problems and ask questions on this repository's [Issues](https://github.c
 
 MIT, © 2026 James Willis. See [LICENSE](LICENSE).
 
-Model-Relay is an independent project, not made or endorsed by Anthropic or OpenRouter.
+Model-Relay is an independent project, not made or endorsed by Anthropic, OpenRouter, Hugging Face or LM Studio.
